@@ -25,6 +25,9 @@ export interface TraceParticipantEntry {
   application: number | null;
   /** Knowledge — from the uploaded SJT / readiness sheet. */
   readiness: number | null;
+  /** Development centres (BREAK-57): the Pre figures, shown before the Post ones above. */
+  preApplication?: number | null;
+  preReadiness?: number | null;
   prePostSource: PrePostSource;
   assessors: TraceAssessorEntry[];
 }
@@ -50,8 +53,13 @@ export function summariseTrace(trace: CompetencyTrace | undefined) {
 
   return {
     participantCount: participants.length,
-    withApplication: participants.filter((entry) => entry.application !== null).length,
-    withReadiness: participants.filter((entry) => entry.readiness !== null).length,
+    // A development centre's Pre figure counts as much as its Post one.
+    withApplication: participants.filter(
+      (entry) => entry.application !== null || (entry.preApplication ?? null) !== null
+    ).length,
+    withReadiness: participants.filter(
+      (entry) => entry.readiness !== null || (entry.preReadiness ?? null) !== null
+    ).length,
     uploadedPrePost: participants.filter((entry) => entry.prePostSource === 'uploaded').length,
     inferredPrePost: participants.filter((entry) => entry.prePostSource === 'inferred').length,
     assessorNames: Array.from(assessorNames).sort(),

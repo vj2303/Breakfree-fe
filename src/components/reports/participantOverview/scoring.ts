@@ -1,4 +1,5 @@
-import type { AssessorRecord, OverviewCompetency, ProgressPoint } from './types';
+import { SCORE_SOURCE_LABEL } from './types';
+import type { AssessorRecord, CentreType, OverviewCompetency, ProgressMeasure, ProgressPoint, ScoreSource } from './types';
 
 /** Sub-competencies with no rubric descriptors are scored 0–10. */
 export const NUMERIC_SCORE_MAX = 10;
@@ -269,7 +270,13 @@ export function formatDateRange(dates: string[]): string {
 export function buildProgressPoints(
   competencies: OverviewCompetency[],
   prePost: Array<Record<string, unknown>>,
-  readiness: Array<Record<string, unknown>>
+  readiness: Array<Record<string, unknown>>,
+  /**
+   * Set when the server knows the centre's type (BREAK-57). Its pre/post
+   * figures are then the chosen values, each read from the right activities,
+   * and nothing falls back to the all-activity averages.
+   */
+  centreType?: CentreType | null
 ): ProgressPoint[] {
   const prePostById = new Map(prePost.map((row) => [row.competencyId as string, row]));
   const readinessById = new Map(readiness.map((row) => [row.competencyId as string, row]));
@@ -306,10 +313,22 @@ export function buildProgressPoints(
      * Readiness fell back to an assessor BARS average — so a Readiness column
      * showed another participant's assessor ratings.
      */
+    const fallback = !centreType;
     const preReadiness = score(pp.preReadiness);
-    const postReadiness = score(pp.postReadiness) ?? score(ar.readiness);
+    const postReadiness = score(pp.postReadiness) ?? (fallback ? score(ar.readiness) : null);
     const preApplication = score(pp.preApplication);
-    const postApplication = score(pp.postApplication) ?? score(ar.applicationAverage);
+    const postApplication = score(pp.postApplication) ?? (fallback ? score(ar.applicationAverage) : null);
+
+    const sourceOf = (value: unknown): ScoreSource | undefined =>
+      value === 'assessor' || value === 'readiness-upload' || value === 'uploaded' ? value : undefined;
+    const sources: ProgressPoint['sources'] = centreType
+      ? {
+          preReadiness: preReadiness === null ? undefined : sourceOf(pp.preReadinessSource),
+          preApplication: preApplication === null ? undefined : sourceOf(pp.preApplicationSource),
+          postReadiness: postReadiness === null ? undefined : sourceOf(pp.postReadinessSource),
+          postApplication: postApplication === null ? undefined : sourceOf(pp.postApplicationSource),
+        }
+      : undefined;
 
     return {
       code: competency.code,
@@ -320,6 +339,27 @@ export function buildProgressPoints(
       postApplication,
       readinessDelta: delta(postReadiness, preReadiness),
       applicationDelta: delta(postApplication, preApplication),
+      sources,
     };
   });
+}
+
+/** The centre type the pre-post-assessment answer names, or null for an older server. */
+export function centreTypeFrom(prePostData: unknown): CentreType | null {
+  const value = (prePostData as { centreType?: unknown } | null)?.centreType;
+  return value === 'DEVELOPMENT' || value === 'ASSESSMENT' ? value : null;
+}
+
+/** "Assessor scores · Pre/post sheet": the distinct sources behind one measure across points. */
+export function sourcesSummary(points: ProgressPoint[], measures: ProgressMeasure[]): string {
+  const found = new Set<ScoreSource>();
+  points.forEach((point) =>
+    measures.forEach((measure) => {
+      const source = point.sources?.[measure];
+      if (source) found.add(source);
+    })
+  );
+  return Array.from(found)
+    .map((source) => SCORE_SOURCE_LABEL[source])
+    .join(' · ');
 }

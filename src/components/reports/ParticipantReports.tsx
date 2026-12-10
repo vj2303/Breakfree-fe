@@ -7,7 +7,7 @@ import { API_V1_BASE_URL } from '@/lib/apiConfig';
 import { downloadParticipantReportPdf } from '@/lib/reports/participantReportPdf';
 import ActionMenu from '@/components/ui/ActionMenu';
 import GroupsList from './GroupsList';
-import PrePostOverwriteDialog, { PrePostConflict } from './PrePostOverwriteDialog';
+import PrePostReviewDialog, { type AppConflict, type PrePostConflict, type ScoreChoiceInput } from './PrePostReviewDialog';
 import StatTile from './StatTile';
 import ParticipantOverview from './participantOverview/ParticipantOverview';
 import { initials } from './participantOverview/scoring';
@@ -118,8 +118,8 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
     file: Blob;
     fileName: string;
     conflicts: PrePostConflict[];
+    appConflicts: AppConflict[];
     newValues: number;
-    assessorKept: number;
   } | null>(null);
   /** Hides assessment centers nobody has scored yet, so the list reads like a live cohort. */
   const [showOnlyScored, setShowOnlyScored] = useState(true);
@@ -432,17 +432,18 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
   };
 
   /**
-   * Uploads a Pre/Post sheet. Without a mode the server saves nothing if any
-   * earlier uploaded score would change, and answers 409 with the list; the
-   * admin then chooses in the overwrite dialog and the same file is sent again
-   * with that choice.
+   * Uploads a Pre/Post sheet. The server saves nothing while a decision is
+   * outstanding (an earlier uploaded score would change, or a score differs
+   * from the app's own) and answers 409 with the lists; the admin decides in
+   * the review dialog and the same file is sent again with those decisions.
    */
   const handleUploadPrePostScores = async (
     assessmentCenterId: string,
     assessmentCenterName: string,
     file: Blob,
     fileName: string,
-    mode?: 'overwrite' | 'skip'
+    mode?: 'overwrite' | 'skip',
+    choices?: ScoreChoiceInput[]
   ) => {
     if (!token) return;
     setUploadingPrePost(assessmentCenterId);
@@ -454,6 +455,7 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
       formData.append('assessmentCenterId', assessmentCenterId);
       if (mode) formData.append('mode', mode);
       if (mode === 'overwrite') formData.append('confirmOverwrite', 'true');
+      if (choices && choices.length > 0) formData.append('choices', JSON.stringify(choices));
 
       const response = await fetch(`${API_V1_BASE_URL}/pre-post-scores/upload`, {
         method: 'POST',
@@ -471,8 +473,8 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
           file,
           fileName,
           conflicts: data.data?.conflicts ?? [],
+          appConflicts: data.data?.appConflicts ?? [],
           newValues: data.data?.newValues ?? 0,
-          assessorKept: data.data?.assessorKept?.length ?? 0,
         });
         return;
       }
@@ -680,28 +682,20 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
       />
 
       {overwritePrompt && (
-        <PrePostOverwriteDialog
+        <PrePostReviewDialog
           assessmentCenterName={overwritePrompt.acName}
-          conflicts={overwritePrompt.conflicts}
+          appConflicts={overwritePrompt.appConflicts}
+          overwrites={overwritePrompt.conflicts}
           newValues={overwritePrompt.newValues}
-          assessorKept={overwritePrompt.assessorKept}
           busy={uploadingPrePost === overwritePrompt.acId}
-          onOverwrite={() =>
+          onSave={(choices, overwrite) =>
             handleUploadPrePostScores(
               overwritePrompt.acId,
               overwritePrompt.acName,
               overwritePrompt.file,
               overwritePrompt.fileName,
-              'overwrite'
-            )
-          }
-          onSkip={() =>
-            handleUploadPrePostScores(
-              overwritePrompt.acId,
-              overwritePrompt.acName,
-              overwritePrompt.file,
-              overwritePrompt.fileName,
-              'skip'
+              overwrite,
+              choices
             )
           }
           onCancel={cancelOverwritePrompt}

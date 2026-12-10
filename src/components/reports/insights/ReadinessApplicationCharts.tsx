@@ -12,8 +12,8 @@ import {
   YAxis,
 } from 'recharts';
 
-import { formatScore } from '../participantOverview/scoring';
-import type { ProgressPoint } from '../participantOverview/types';
+import { formatScore, sourcesSummary } from '../participantOverview/scoring';
+import type { CentreType, ProgressMeasure, ProgressPoint } from '../participantOverview/types';
 
 const READINESS_COLOR = '#7c3aed';
 const APPLICATION_COLOR = '#2563eb';
@@ -56,8 +56,11 @@ function ChartPanel({
   domain,
   ticks,
   signed,
+  from,
 }: {
   tag: string;
+  /** Where the panel's figures came from, e.g. "Assessor scores · Pre/post sheet". */
+  from?: string;
   series: SeriesConfig[];
   points: ProgressPoint[];
   domain: [number | 'auto', number | 'auto'];
@@ -141,15 +144,40 @@ function ChartPanel({
           </ResponsiveContainer>
         )}
       </div>
+      {from && <p className="mt-2 text-xs text-gray-500">From: {from}</p>}
     </div>
   );
 }
 
 export interface ReadinessApplicationChartsProps {
   points: ProgressPoint[];
+  /** BREAK-57. An assessment centre has one score per competency: one panel, no Pre or Post. */
+  centreType?: CentreType | null;
+  /** Every participant's own points, which carry the source of each figure. */
+  sourcePoints?: ProgressPoint[];
 }
 
-export default function ReadinessApplicationCharts({ points }: ReadinessApplicationChartsProps) {
+export default function ReadinessApplicationCharts({
+  points,
+  centreType,
+  sourcePoints = [],
+}: ReadinessApplicationChartsProps) {
+  const from = (measures: ProgressMeasure[]) => sourcesSummary(sourcePoints, measures) || undefined;
+  const postSeries: SeriesConfig[] = [
+    {
+      key: 'postReadiness',
+      name: centreType === 'ASSESSMENT' ? 'Readiness' : 'Readiness (Post)',
+      color: READINESS_COLOR,
+      labelPosition: 'top',
+    },
+    {
+      key: 'postApplication',
+      name: centreType === 'ASSESSMENT' ? 'Application' : 'Application (Post)',
+      color: APPLICATION_COLOR,
+      dashed: true,
+      labelPosition: 'bottom',
+    },
+  ];
   // Every panel plots recorded scores only. A stage with nothing recorded
   // reads "No data for this selection", matching the table beside it — a
   // drawn line with no row behind it is worse than an empty panel.
@@ -166,8 +194,21 @@ export default function ReadinessApplicationCharts({ points }: ReadinessApplicat
         <p className="text-sm text-gray-400">Scale: 1 (low) to 5 (high)</p>
       </div>
 
+      {centreType === 'ASSESSMENT' ? (
+        <div className="mt-4 max-w-3xl rounded-xl border border-gray-200 bg-white shadow-sm">
+          <ChartPanel
+            tag="Assessment centre · one score per competency"
+            points={points}
+            domain={[1, 5]}
+            ticks={[1, 2, 3, 4, 5]}
+            series={postSeries}
+            from={from(['postReadiness', 'postApplication'])}
+          />
+        </div>
+      ) : (
       <div className="mt-4 flex flex-col divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white shadow-sm lg:flex-row lg:divide-x lg:divide-y-0">
         <ChartPanel
+          from={from(['preReadiness', 'preApplication'])}
           tag="Pre-assessment"
           points={points}
           domain={[1, 5]}
@@ -193,21 +234,8 @@ export default function ReadinessApplicationCharts({ points }: ReadinessApplicat
           points={points}
           domain={[1, 5]}
           ticks={[1, 2, 3, 4, 5]}
-          series={[
-            {
-              key: 'postReadiness',
-              name: 'Readiness (Post)',
-              color: READINESS_COLOR,
-              labelPosition: 'top',
-            },
-            {
-              key: 'postApplication',
-              name: 'Application (Post)',
-              color: APPLICATION_COLOR,
-              dashed: true,
-              labelPosition: 'bottom',
-            },
-          ]}
+          series={postSeries}
+          from={from(['postReadiness', 'postApplication'])}
         />
         <ChartPanel
           tag="Change (post – pre)"
@@ -231,6 +259,7 @@ export default function ReadinessApplicationCharts({ points }: ReadinessApplicat
           ]}
         />
       </div>
+      )}
     </section>
   );
 }

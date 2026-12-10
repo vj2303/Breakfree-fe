@@ -16,10 +16,12 @@ import type { CompetencyTrace, PrePostSource, TraceParticipantEntry } from './co
 import {
   assessorCompetencyAverage,
   buildProgressPoints,
+  centreTypeFrom,
+  sourcesSummary,
   mean,
   parseCompetencyName,
 } from '../participantOverview/scoring';
-import type { AssessorRecord, OverviewCompetency, ProgressPoint } from '../participantOverview/types';
+import type { AssessorRecord, CentreType, OverviewCompetency, ProgressPoint } from '../participantOverview/types';
 
 export interface AssessmentInsightsProps {
   token: string | null;
@@ -52,6 +54,8 @@ interface ParticipantRollup {
   scored: boolean;
   lastActivityAt: string | null;
   points: ProgressPoint[];
+  /** The centre's type, as the server named it (BREAK-57). */
+  centreType?: CentreType | null;
   /** competencyId -> where this participant's figures came from. */
   trace: Record<string, TraceParticipantEntry>;
 }
@@ -99,6 +103,7 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
 
   const [competencies, setCompetencies] = useState<OverviewCompetency[]>([]);
   const [rollups, setRollups] = useState<ParticipantRollup[]>([]);
+  const [centreType, setCentreType] = useState<CentreType | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   const [reportYear, setReportYear] = useState<number | null>(null);
@@ -297,6 +302,13 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
           readinessRows.map((row) => [row.competencyId as string, row])
         );
         const prePostSource: PrePostSource = prePostJson?.data?.dataSource ?? null;
+        const type = centreTypeFrom(prePostJson?.data);
+        const points = buildProgressPoints(
+          overviewCompetencies,
+          prePostJson?.data?.competencies || [],
+          readinessRows,
+          type
+        );
 
         const trace: Record<string, TraceParticipantEntry> = {};
         overviewCompetencies.forEach((competency) => {
@@ -312,13 +324,27 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
             ),
           }));
 
-          trace[competency.id] = {
-            participantName: entry.participant.name,
-            application: scoreOrNull(readinessRow.applicationAverage),
-            readiness: scoreOrNull(readinessRow.readiness),
-            prePostSource,
-            assessors,
-          };
+          // With a centre type, the trace shows the same chosen figures as the
+          // table; a development centre shows Pre → Post.
+          const point = points[overviewCompetencies.indexOf(competency)];
+          trace[competency.id] = type && point
+            ? {
+                participantName: entry.participant.name,
+                application: point.postApplication,
+                readiness: point.postReadiness,
+                ...(type === 'DEVELOPMENT'
+                  ? { preApplication: point.preApplication, preReadiness: point.preReadiness }
+                  : {}),
+                prePostSource,
+                assessors,
+              }
+            : {
+                participantName: entry.participant.name,
+                application: scoreOrNull(readinessRow.applicationAverage),
+                readiness: scoreOrNull(readinessRow.readiness),
+                prePostSource,
+                assessors,
+              };
         });
 
         return {
@@ -328,16 +354,14 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
           scored:
             entry.activityIds.length > 0 && scoredActivityIds.size >= entry.activityIds.length,
           lastActivityAt: entry.lastActivityAt,
-          points: buildProgressPoints(
-            overviewCompetencies,
-            prePostJson?.data?.competencies || [],
-            readinessRows
-          ),
+          points,
+          centreType: type,
           trace,
         };
       });
 
       setRollups(rolled);
+      setCentreType(rolled.find((entry) => entry.centreType)?.centreType ?? null);
 
       const now = new Date();
       setReportYear(now.getFullYear());
@@ -413,7 +437,13 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
       };
 
       points.push(averaged);
-      rows.push({ ...averaged, n: contributing, trace });
+      rows.push({
+        ...averaged,
+        n: contributing,
+        trace,
+        readinessFrom: sourcesSummary(perParticipant, ['preReadiness', 'postReadiness']) || undefined,
+        applicationFrom: sourcesSummary(perParticipant, ['preApplication', 'postApplication']) || undefined,
+      });
     });
 
     return { chartPoints: points, tableRows: rows };
@@ -572,9 +602,13 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
         onToggleAwaiting={() => setAwaitingOpen((prev) => !prev)}
       />
 
-      <ReadinessApplicationCharts points={chartPoints} />
+      <ReadinessApplicationCharts
+        points={chartPoints}
+        centreType={centreType}
+        sourcePoints={visibleRollups.flatMap((entry) => entry.points)}
+      />
 
-      <CompetencyChangeTable rows={tableRows} />
+      <CompetencyChangeTable rows={tableRows} centreType={centreType} />
 
       <p className="border-t border-gray-200 pt-5 text-sm text-gray-400">
         {generatedAt ? `Data as of ${generatedAt} · ` : ''}

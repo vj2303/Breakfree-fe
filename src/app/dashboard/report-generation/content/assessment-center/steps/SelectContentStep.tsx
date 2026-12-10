@@ -1,14 +1,34 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { Trash2 } from "lucide-react";
+import { Copy, Loader2, Trash2 } from "lucide-react";
 import { useAssessmentForm } from '../create/context';
+import type { ActivityPhase, CentreType } from '../create/context';
 import BarsImportPanel from '../BarsImportPanel';
 import { useAuth } from '@/context/AuthContext';
 import { API_BASE_URL_WITH_API } from '../../../../../../lib/apiConfig';
 import {
   ACTIVITY_CATEGORIES,
+  INBOX_CATEGORY,
   INTERACTION_ACTIVITY_TYPES_WITH_LEGACY,
   interactionTypeBadge,
 } from '@/lib/activityTaxonomy';
+
+const CENTRE_TYPES: { value: CentreType; label: string; hint: string }[] = [
+  {
+    value: 'ASSESSMENT',
+    label: 'Assessment centre',
+    hint: 'A one-time assessment. Each competency gets one score.',
+  },
+  {
+    value: 'DEVELOPMENT',
+    label: 'Development centre',
+    hint: 'A pre-assessment, then training, then a post-assessment, all in this centre. Reports compare Pre and Post.',
+  },
+];
+
+const PHASES: { value: ActivityPhase; label: string }[] = [
+  { value: 'PRE', label: 'Pre' },
+  { value: 'POST', label: 'Post' },
+];
 
 const activityTypes = ACTIVITY_CATEGORIES.map((category) => ({
   value: category.value as string,
@@ -219,6 +239,76 @@ const SelectContentStep: React.FC = () => {
     updateFormData('activities', newActivities);
   }, [formData.activities, updateFormData]);
 
+  const centreType: CentreType = formData.centreType === 'DEVELOPMENT' ? 'DEVELOPMENT' : 'ASSESSMENT';
+  const isDevelopment = centreType === 'DEVELOPMENT';
+  const [duplicating, setDuplicating] = useState<number | null>(null);
+
+  const setPhase = useCallback((idx: number, phase: ActivityPhase) => {
+    const next = [...(formData.activities || [])];
+    if (!next[idx]) return;
+    next[idx] = { ...next[idx], phase };
+    updateFormData('activities', next);
+  }, [formData.activities, updateFormData]);
+
+  /**
+   * Runs the same exercise after training: copies it (submissions and marks
+   * name an activity by its exercise, so the two halves need separate
+   * exercises), adds the copy tagged Post, and gives it the original's
+   * competencies and rubric so nothing is set up twice.
+   */
+  const handleDuplicateAsPost = useCallback(async (idx: number) => {
+    const source = formData.activities?.[idx];
+    if (!source?.activityContent) return;
+    const path = source.activityType === INBOX_CATEGORY ? 'inbox-activities' : 'case-studies';
+    setDuplicating(idx);
+    setError('');
+    try {
+      const res = await fetch(`${API_BASE_URL_WITH_API}/${path}/${source.activityContent}/duplicate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ suffix: 'Post' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.data?.id) throw new Error(json?.message || `The server answered ${res.status}.`);
+      const copy = json.data as { id: string; name: string };
+
+      const sourceOption = (contentOptions[source.activityType] || []).find(o => o.value === source.activityContent);
+      setContentOptions(prev => ({
+        ...prev,
+        [source.activityType]: [
+          ...(prev[source.activityType] || []),
+          { value: copy.id, label: copy.name, interactiveActivityType: sourceOption?.interactiveActivityType },
+        ],
+      }));
+
+      const activities = formData.activities || [];
+      updateFormData('activities', [
+        ...activities,
+        {
+          ...source,
+          id: copy.id,
+          name: copy.name,
+          activityContent: copy.id,
+          displayName: source.displayName ? `${source.displayName} (Post)` : copy.name,
+          phase: 'POST' as ActivityPhase,
+        },
+      ]);
+      // The copy is the last column of the competency grid: tick the same
+      // competencies as the original.
+      if (Array.isArray(formData.matrix) && formData.matrix.length > 0) {
+        updateFormData('matrix', formData.matrix.map(row => [...row, Boolean(row[idx])]));
+      }
+      const rubric = formData.descriptors?.[source.activityContent];
+      if (rubric) {
+        updateFormData('descriptors', { ...(formData.descriptors || {}), [copy.id]: rubric });
+      }
+    } catch (e) {
+      setError(`Could not duplicate the activity as Post. ${e instanceof Error ? e.message : ''} Try again.`.trim());
+    } finally {
+      setDuplicating(null);
+    }
+  }, [contentOptions, formData.activities, formData.descriptors, formData.matrix, token, updateFormData]);
+
   const handleRemove = useCallback((idx: number) => {
     const newActivities = (formData.activities || []).filter((_, i) => i !== idx);
     console.log('[SelectContentStep] Removing activity at index:', idx);
@@ -249,9 +339,44 @@ const SelectContentStep: React.FC = () => {
             />
           </div>
         </div>
+
+        <fieldset className="mt-5">
+          <legend className="block text-sm font-medium mb-1.5 text-gray-700">Centre type</legend>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {CENTRE_TYPES.map(option => {
+              const selected = centreType === option.value;
+              return (
+                <label
+                  key={option.value}
+                  className={`flex cursor-pointer items-start gap-3 rounded-lg border bg-white px-4 py-3 transition-colors focus-within:ring-2 focus-within:ring-gray-900 ${
+                    selected ? 'border-gray-900' : 'border-gray-300 hover:border-gray-400'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="centre-type"
+                    value={option.value}
+                    checked={selected}
+                    onChange={() => updateFormData('centreType', option.value)}
+                    className="mt-1 h-4 w-4 accent-gray-900"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-gray-900">{option.label}</span>
+                    <span className="block text-sm text-gray-600 mt-0.5">{option.hint}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
       </div>
 
-      <h2 className="text-xl font-bold text-gray-900 mb-5">Select Activity and Content</h2>
+      <h2 className="text-xl font-bold text-gray-900 mb-1">Select Activity and Content</h2>
+      <p className="text-sm text-gray-600 mb-5">
+        {isDevelopment
+          ? 'Tag each activity Pre (before training) or Post (after training). To run the same exercise twice, duplicate it as Post.'
+          : 'Choose the activities participants complete.'}
+      </p>
       {error && (
         <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">
           {error}
@@ -426,6 +551,41 @@ const SelectContentStep: React.FC = () => {
                 )}
               </div>
             </div>
+            {isDevelopment && (
+              <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-3">
+                <span id={`phase-label-${idx}`} className="text-sm font-medium text-gray-700">Runs</span>
+                <div role="radiogroup" aria-labelledby={`phase-label-${idx}`} className="inline-flex rounded-lg border border-gray-300 bg-white p-0.5">
+                  {PHASES.map(option => {
+                    const selected = (activity.phase ?? 'PRE') === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setPhase(idx, option.value)}
+                        className={`rounded-md px-3 py-1 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 ${
+                          selected ? 'bg-gray-900 text-white' : 'text-gray-700 hover:bg-gray-100'
+                        }`}
+                      >
+                        {option.label === 'Pre' ? 'Pre · before training' : 'Post · after training'}
+                      </button>
+                    );
+                  })}
+                </div>
+                {(activity.phase ?? 'PRE') === 'PRE' && activity.activityContent && (
+                  <button
+                    type="button"
+                    onClick={() => handleDuplicateAsPost(idx)}
+                    disabled={duplicating !== null}
+                    className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900"
+                  >
+                    {duplicating === idx ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+                    {duplicating === idx ? 'Duplicating…' : 'Duplicate as Post'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ))}
       </div>
