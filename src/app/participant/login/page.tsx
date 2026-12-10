@@ -57,9 +57,6 @@ export default function ParticipantLogin() {
     }
   }
 
-  const handleRegisterRedirect = () => {
-    router.push('/register')
-  }
 
   const handleForgotPassword = () => {
     router.push('/forgot-password')
@@ -90,14 +87,6 @@ export default function ParticipantLogin() {
             </h1>
             <p className="text-gray-600">
               Login to access your participant dashboard
-            </p>
-          </div>
-          {/* Demo credentials, shown on screen so a demo session needs no
-              handover note — matching the admin login. */}
-          <div className="mb-6 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-center">
-            <p className="break-words text-sm text-blue-900">
-              email: <span className="font-mono font-semibold">andrea.a.dsouza@gmail.com</span> · password:{' '}
-              <span className="font-mono font-semibold">Smart*56Star</span>
             </p>
           </div>
 
@@ -172,17 +161,9 @@ export default function ParticipantLogin() {
                 'Log In'
               )}
             </button>
-            <div className="text-center pt-4">
-              <span className="text-gray-600">Don&apos;t have an account? </span>
-              <button
-                type="button"
-                onClick={handleRegisterRedirect}
-                className="text-blue-600 hover:text-blue-800 hover:underline font-medium transition-colors"
-                
-              >
-                Register
-              </button>
-            </div>
+            <p className="text-center pt-4 text-sm text-gray-600">
+              No login yet? Your login details come by email from the team running your assessment.
+            </p>
           </form>
         </div>
         <div className="mt-8 text-center text-xs text-gray-500">

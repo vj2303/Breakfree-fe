@@ -203,21 +203,6 @@ interface AssessmentCentersData {
   };
 }
 
-interface RegisterData {
-  email: string;
-  password: string;
-  firstName?: string;
-  lastName?: string;
-  username?: string;
-  phoneNumber?: string;
-  batchNumber?: string;
-  designation?: string;
-  managerName?: string;
-  location?: string;
-  department?: string;
-  division?: string;
-}
-
 interface LoginData {
   email: string;
   password: string;
@@ -251,7 +236,6 @@ interface AuthContextType {
   assessorGroupsLoading: boolean;
   assessmentCenters: AssessmentCentersData | null;
   assessmentCentersLoading: boolean;
-  register: (data: RegisterData) => Promise<AuthResult>;
   login: (data: LoginData) => Promise<AuthResult>;
   logout: () => void;
   fetchAssignments: () => Promise<void>;
@@ -615,56 +599,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, [assessorId, token, assessorGroups, fetchAssessorGroups]);
 
-  const register = async (data: RegisterData): Promise<AuthResult> => {
-    try {
-      const res = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-
-      const result = await res.json();
-
-      if (!res.ok) {
-        return {
-          success: false,
-          message: result.message || "Registration failed",
-          errors: Array.isArray(result.errors) ? result.errors : undefined,
-          data: result.data || undefined,
-        };
-      }
-
-      if (result.success && result.data?.user) {
-        setUser(result.data.user);
-        if (result.data.token) {
-          localStorage.setItem("token", result.data.token);
-        }
-        return {
-          success: true,
-          message: result.message || "Registration successful",
-          data: {
-            user: result.data.user,
-            token: result.data.token,
-            refreshToken: result.data.refreshToken,
-            expiresIn: result.data.expiresIn,
-          },
-        };
-      }
-
-      return {
-        success: false,
-        message: result.message || "Registration failed",
-        data: result.data || undefined,
-      };
-    } catch (error) {
-      console.error("Registration error:", error);
-      return {
-        success: false,
-        message: "An error occurred during registration. Please try again.",
-      };
-    }
-  };
-
   const login = async (data: LoginData): Promise<AuthResult> => {
     try {
       // Account switch safety: clear all user-scoped state before new login.
@@ -732,7 +666,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         assessorGroupsLoading,
         assessmentCenters,
         assessmentCentersLoading,
-        register,
         login,
         logout,
         fetchAssignments,

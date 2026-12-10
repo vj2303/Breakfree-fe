@@ -81,9 +81,6 @@ export default function Login() {
     }
   }
 
-  const handleRegisterRedirect = () => {
-    router.push('/register')
-  }
 
   const handleForgotPassword = () => {
     router.push('/forgot-password')
@@ -134,13 +131,6 @@ export default function Login() {
             </p>
           </div>
 
-          {/* Demo credentials, shown on screen so a demo session needs no handover note. */}
-          <div className="mb-6 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-center">
-            <p className="text-sm text-blue-900">
-              username: <span className="font-mono font-semibold">demo</span> · password:{' '}
-              <span className="font-mono font-semibold">test@123</span>
-            </p>
-          </div>
 
           <form onSubmit={handleLogin} className="space-y-6">
             {/* Email or Username */}
@@ -213,18 +203,9 @@ export default function Login() {
               )}
             </button>
 
-            {/* Register Link */}
-            <div className="text-center pt-4">
-              <span className="text-gray-600">Don&apos;t have an account? </span>
-              <button
-                type="button"
-                onClick={handleRegisterRedirect}
-                className="text-blue-600 hover:text-blue-800 hover:underline font-medium transition-colors"
-                disabled={isLoading}
-              >
-                Register
-              </button>
-            </div>
+            <p className="text-center pt-4 text-sm text-gray-600">
+              Need admin access? Ask an existing admin to add you.
+            </p>
           </form>
         </div>
 

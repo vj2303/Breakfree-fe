@@ -155,7 +155,15 @@ const UsersComponent: React.FC = () => {
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Failed to send emails');
       }
-      setEmailStatus({ success: 'Emails sent successfully!' });
+      // People who already sign in as an admin or participant keep that login
+      // and get no new password, so say who was skipped rather than "all sent".
+      const kept: string[] = data.data?.existingAccountsKept ?? [];
+      const sent: number = data.data?.emailsSent ?? 0;
+      setEmailStatus({
+        success: kept.length
+          ? `${sent ? `Login details sent to ${sent}. ` : ''}${kept.join(', ')} already ${kept.length === 1 ? 'has' : 'have'} a login and can use it to open the assessor screens, so no email was sent.`
+          : 'Emails sent successfully!',
+      });
       setSelectedAssessorIds([]);
     } catch (err) {
       setEmailStatus({ error: err instanceof Error ? err.message : 'Failed to send emails' });

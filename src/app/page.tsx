@@ -36,7 +36,7 @@ export default function JoinUs() {
   ]
   
   const handleAccountSelection = (accountType: string) => {
-    // Navigate to different register pages based on account type
+    // Each kind of account has its own login page
     switch (accountType) {
       case 'admin':
         router.push('/login')

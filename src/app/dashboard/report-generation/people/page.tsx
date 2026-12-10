@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import GroupsComponent from './Groups';
 import ParticipantsComponent from './Participants';
 import UsersComponent from './Users';
+import AddAdminDialog from './AddAdminDialog';
 import { API_BASE_URL_WITH_API } from '../../../../lib/apiConfig';
 
 // Updated interfaces
@@ -28,6 +29,7 @@ interface Group {
 
 const PeopleManagement = () => {
   const [tab, setTab] = useState<'groups' | 'participants' | 'assessors'>('groups');
+  const [showAddAdmin, setShowAddAdmin] = useState(false);
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupsLoading, setGroupsLoading] = useState(false);
   const [groupsError, setGroupsError] = useState<string | null>(null);
@@ -352,8 +354,19 @@ const PeopleManagement = () => {
 
   return (
     <div className="min-h-screen bg-[#f8fafd] p-6">
-      <h1 className="text-3xl font-bold text-black">People Management</h1>
-      <p className="mt-1 text-sm text-gray-500">{TAB_COPY[tab]}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold text-black">People Management</h1>
+          <p className="mt-1 text-sm text-gray-500">{TAB_COPY[tab]}</p>
+        </div>
+        <button
+          className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-black hover:bg-gray-50"
+          onClick={() => setShowAddAdmin(true)}
+        >
+          + Add admin
+        </button>
+      </div>
+      {showAddAdmin && <AddAdminDialog onClose={() => setShowAddAdmin(false)} />}
 
       <div className="mt-5 flex flex-wrap gap-3">
         {TABS.map((item) => {
