@@ -53,8 +53,13 @@ export function summariseTrace(trace: CompetencyTrace | undefined) {
 
   return {
     participantCount: participants.length,
-    withApplication: participants.filter((entry) => entry.application !== null).length,
-    withReadiness: participants.filter((entry) => entry.readiness !== null).length,
+    // A development centre's Pre figure counts as much as its Post one.
+    withApplication: participants.filter(
+      (entry) => entry.application !== null || (entry.preApplication ?? null) !== null
+    ).length,
+    withReadiness: participants.filter(
+      (entry) => entry.readiness !== null || (entry.preReadiness ?? null) !== null
+    ).length,
     uploadedPrePost: participants.filter((entry) => entry.prePostSource === 'uploaded').length,
     inferredPrePost: participants.filter((entry) => entry.prePostSource === 'inferred').length,
     assessorNames: Array.from(assessorNames).sort(),

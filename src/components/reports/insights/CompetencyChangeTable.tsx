@@ -138,7 +138,7 @@ function TracePanel({ row, centreType }: { row: CompetencyChangeRow; centreType?
         <SourceCard
           label="Readiness"
           source={row.readinessFrom || 'SJT / readiness upload'}
-          detail={`${summary.withReadiness} of ${summary.participantCount} participants have an uploaded readiness score`}
+          detail={`${summary.withReadiness} of ${summary.participantCount} participants have a readiness score`}
         />
         <SourceCard
           label="Centre type"
