@@ -25,6 +25,9 @@ export function toPlayableUrl(url?: string | null): string {
 
   try {
     const parsed = new URL(url);
+    // A signed link's signature covers its exact path: re-encoding it would
+    // break the signature. The server already encodes the path when it signs.
+    if (parsed.searchParams.has('X-Amz-Signature')) return url;
     parsed.pathname = parsed.pathname.split('/').map(reencodeSegment).join('/');
     return parsed.toString();
   } catch {
