@@ -25,6 +25,9 @@ export interface TraceParticipantEntry {
   application: number | null;
   /** Knowledge — from the uploaded SJT / readiness sheet. */
   readiness: number | null;
+  /** Development centres (BREAK-57): the Pre figures, shown before the Post ones above. */
+  preApplication?: number | null;
+  preReadiness?: number | null;
   prePostSource: PrePostSource;
   assessors: TraceAssessorEntry[];
 }

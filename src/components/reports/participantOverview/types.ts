@@ -78,4 +78,20 @@ export interface ProgressPoint {
   postApplication: number | null;
   readinessDelta: number | null;
   applicationDelta: number | null;
+  /** Where each figure came from, when the server says (BREAK-57). */
+  sources?: Partial<Record<ProgressMeasure, ScoreSource>>;
 }
+
+export type ProgressMeasure = 'preReadiness' | 'preApplication' | 'postReadiness' | 'postApplication';
+
+/** The origin of one score: the assessors' marking, the readiness upload, or the pre/post sheet. */
+export type ScoreSource = 'assessor' | 'readiness-upload' | 'uploaded';
+
+/** BREAK-57: one score per competency, or Pre and Post in the same centre. */
+export type CentreType = 'ASSESSMENT' | 'DEVELOPMENT';
+
+export const SCORE_SOURCE_LABEL: Record<ScoreSource, string> = {
+  assessor: 'Assessor scores',
+  'readiness-upload': 'Readiness upload',
+  uploaded: 'Pre/post sheet',
+};

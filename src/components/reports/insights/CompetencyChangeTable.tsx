@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import { formatScore } from '../participantOverview/scoring';
-import type { ProgressPoint } from '../participantOverview/types';
+import type { CentreType, ProgressPoint } from '../participantOverview/types';
 import { summariseTrace } from './competencyTrace';
 import type { CompetencyTrace } from './competencyTrace';
 
@@ -13,14 +13,16 @@ export interface CompetencyChangeRow extends ProgressPoint {
   n: number;
   /** Who produced this row's numbers; absent until the rollup has loaded. */
   trace?: CompetencyTrace;
+  /** "Assessor scores · Pre/post sheet": where the cohort's figures came from (BREAK-57). */
+  readinessFrom?: string;
+  applicationFrom?: string;
 }
 
 export interface CompetencyChangeTableProps {
   rows: CompetencyChangeRow[];
+  /** BREAK-57. An assessment centre has one score per competency, so no Pre, Post or difference. */
+  centreType?: CentreType | null;
 }
-
-/** Columns in the body, for the expanded row's colSpan. */
-const COLUMN_COUNT = 8;
 
 /** Plain average, one decimal. */
 function Score({ value }: { value: number | null }) {
@@ -93,26 +95,38 @@ function statusLabel(status: string): string {
   }
 }
 
+/** "3.0 → 4.5" for a development centre's Pre and Post, else the one figure. */
+function prePostText(pre: number | null | undefined, post: number | null): string {
+  if (pre === undefined) return formatScore(post);
+  return `${formatScore(pre)} → ${formatScore(post)}`;
+}
+
 /** The dropdown: every figure in the row traced back to who recorded it. */
-function TracePanel({ row }: { row: CompetencyChangeRow }) {
+function TracePanel({ row, centreType }: { row: CompetencyChangeRow; centreType?: CentreType | null }) {
   const summary = summariseTrace(row.trace);
   const participants = row.trace?.participants ?? [];
 
-  const prePostSource =
-    summary.uploadedPrePost > 0 && summary.inferredPrePost > 0
-      ? 'Mixed'
-      : summary.uploadedPrePost > 0
-        ? 'Pre/post score upload'
-        : summary.inferredPrePost > 0
-          ? 'Earliest vs latest assessor submission'
-          : 'Not available';
+  const comparison =
+    centreType === 'ASSESSMENT'
+      ? { source: 'Assessment centre', detail: 'Scored once, so there is no Pre or Post to compare' }
+      : centreType === 'DEVELOPMENT'
+        ? {
+            source: 'Development centre',
+            detail: 'Pre from activities tagged Pre, Post from activities tagged Post, or the chosen uploaded value',
+          }
+        : summary.uploadedPrePost > 0
+          ? {
+              source: 'Pre/post score upload',
+              detail: `${summary.uploadedPrePost} of ${summary.participantCount} participants from the uploaded sheet`,
+            }
+          : { source: 'Not available', detail: 'Upload a pre/post sheet for a baseline' };
 
   return (
     <div className="space-y-4 border-l-2 border-violet-200 bg-gray-50/70 px-4 py-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <SourceCard
           label="Application"
-          source="Assessor scoring (BARS)"
+          source={row.applicationFrom || 'Assessor scoring (BARS)'}
           detail={
             summary.assessorNames.length > 0
               ? `${summary.assessorNames.length} assessor${
@@ -123,22 +137,13 @@ function TracePanel({ row }: { row: CompetencyChangeRow }) {
         />
         <SourceCard
           label="Readiness"
-          source="SJT / readiness upload"
+          source={row.readinessFrom || 'SJT / readiness upload'}
           detail={`${summary.withReadiness} of ${summary.participantCount} participants have an uploaded readiness score`}
         />
         <SourceCard
-          label="Pre vs post"
-          source={prePostSource}
-          detail={
-            summary.uploadedPrePost > 0
-              ? `${summary.uploadedPrePost} of ${summary.participantCount} participants from the uploaded sheet`
-              : 'Derived in-platform; upload a pre/post sheet for a real baseline'
-          }
-        />
-        <SourceCard
-          label="Pre-assessment chart"
-          source="As shown in this table"
-          detail="Plots the pre-assessment figures in this row"
+          label="Centre type"
+          source={comparison.source}
+          detail={comparison.detail}
         />
       </div>
 
@@ -198,10 +203,10 @@ function TracePanel({ row }: { row: CompetencyChangeRow }) {
                     {formatScore(assessor.score)}
                   </td>
                   <td className="py-2 text-center text-xs tabular-nums text-gray-900">
-                    {index === 0 ? formatScore(entry.application) : ''}
+                    {index === 0 ? prePostText(entry.preApplication, entry.application) : ''}
                   </td>
                   <td className="py-2 text-center text-xs tabular-nums text-gray-900">
-                    {index === 0 ? formatScore(entry.readiness) : ''}
+                    {index === 0 ? prePostText(entry.preReadiness, entry.readiness) : ''}
                   </td>
                 </tr>
               ));
@@ -213,7 +218,10 @@ function TracePanel({ row }: { row: CompetencyChangeRow }) {
   );
 }
 
-export default function CompetencyChangeTable({ rows }: CompetencyChangeTableProps) {
+export default function CompetencyChangeTable({ rows, centreType }: CompetencyChangeTableProps) {
+  const single = centreType === 'ASSESSMENT';
+  /** Columns in the body, for the expanded row's colSpan. */
+  const columnCount = single ? 4 : 8;
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
 
   const toggleRow = (code: string) =>
@@ -234,11 +242,13 @@ export default function CompetencyChangeTable({ rows }: CompetencyChangeTablePro
   return (
     <section>
       <h2 className="text-lg font-bold text-black">
-        Competency scores — pre-assessment, post-assessment and difference
+        {single
+          ? 'Competency scores'
+          : 'Competency scores — pre-assessment, post-assessment and difference'}
       </h2>
       <p className="mt-1 text-sm text-gray-500">
         Cohort averages per competency on a 5-point scale. Readiness and application are shown
-        side by side for each stage. Open a row to see where its numbers came from and which
+        side by side{single ? '' : ' for each stage'}. Open a row to see where its numbers came from and which
         assessor recorded them.
       </p>
 
@@ -255,51 +265,36 @@ export default function CompetencyChangeTable({ rows }: CompetencyChangeTablePro
               >
                 N
               </th>
-              <th
-                colSpan={2}
-                className="border-b border-l border-gray-200 px-4 pb-2 pt-3 text-center text-gray-600"
-              >
-                Pre-assessment
-              </th>
-              <th
-                colSpan={2}
-                className="border-b border-l border-gray-200 px-4 pb-2 pt-3 text-center text-gray-600"
-              >
-                Post-assessment
-              </th>
-              <th
-                colSpan={2}
-                className="border-b border-l border-gray-200 px-4 pb-2 pt-3 text-center text-gray-600"
-              >
-                Difference (post – pre)
-              </th>
+              {(single ? ['Score'] : ['Pre-assessment', 'Post-assessment', 'Difference (post – pre)']).map(
+                (group) => (
+                  <th
+                    key={group}
+                    colSpan={2}
+                    className="border-b border-l border-gray-200 px-4 pb-2 pt-3 text-center text-gray-600"
+                  >
+                    {group}
+                  </th>
+                )
+              )}
             </tr>
             {/* Readiness and Application repeat under each group, colour-keyed to their chart lines. */}
             <tr className="text-[11px] font-semibold uppercase tracking-wide">
-              <th className="w-24 border-b border-l border-gray-200 py-2 text-center text-violet-600">
-                Readiness
-              </th>
-              <th className="w-24 border-b border-gray-200 py-2 text-center text-blue-600">
-                Application
-              </th>
-              <th className="w-24 border-b border-l border-gray-200 py-2 text-center text-violet-600">
-                Readiness
-              </th>
-              <th className="w-24 border-b border-gray-200 py-2 text-center text-blue-600">
-                Application
-              </th>
-              <th className="w-24 border-b border-l border-gray-200 py-2 text-center text-violet-600">
-                Readiness
-              </th>
-              <th className="w-24 border-b border-gray-200 py-2 text-center text-blue-600">
-                Application
-              </th>
+              {Array.from({ length: single ? 1 : 3 }).map((_, group) => (
+                <React.Fragment key={group}>
+                  <th className="w-24 border-b border-l border-gray-200 py-2 text-center text-violet-600">
+                    Readiness
+                  </th>
+                  <th className="w-24 border-b border-gray-200 py-2 text-center text-blue-600">
+                    Application
+                  </th>
+                </React.Fragment>
+              ))}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={COLUMN_COUNT} className="py-10 text-center text-sm text-gray-500">
+                <td colSpan={columnCount} className="py-10 text-center text-sm text-gray-500">
                   No competency data for this selection.
                 </td>
               </tr>
@@ -339,12 +334,16 @@ export default function CompetencyChangeTable({ rows }: CompetencyChangeTablePro
                       {row.n}
                     </td>
 
-                    <td className="border-l border-gray-100 py-4 text-center">
-                      <Score value={row.preReadiness} />
-                    </td>
-                    <td className="py-4 text-center">
-                      <Score value={row.preApplication} />
-                    </td>
+                    {!single && (
+                      <>
+                        <td className="border-l border-gray-100 py-4 text-center">
+                          <Score value={row.preReadiness} />
+                        </td>
+                        <td className="py-4 text-center">
+                          <Score value={row.preApplication} />
+                        </td>
+                      </>
+                    )}
 
                     <td className="border-l border-gray-100 py-4 text-center">
                       <Score value={row.postReadiness} />
@@ -353,18 +352,22 @@ export default function CompetencyChangeTable({ rows }: CompetencyChangeTablePro
                       <Score value={row.postApplication} />
                     </td>
 
-                    <td className="border-l border-gray-100 py-4 text-center">
-                      <Delta value={row.readinessDelta} />
-                    </td>
-                    <td className="py-4 text-center">
-                      <Delta value={row.applicationDelta} />
-                    </td>
+                    {!single && (
+                      <>
+                        <td className="border-l border-gray-100 py-4 text-center">
+                          <Delta value={row.readinessDelta} />
+                        </td>
+                        <td className="py-4 text-center">
+                          <Delta value={row.applicationDelta} />
+                        </td>
+                      </>
+                    )}
                   </tr>
 
                   {isOpen && (
                     <tr className="border-b border-gray-100">
-                      <td colSpan={COLUMN_COUNT} className="p-0">
-                        <TracePanel row={row} />
+                      <td colSpan={columnCount} className="p-0">
+                        <TracePanel row={row} centreType={centreType} />
                       </td>
                     </tr>
                   )}

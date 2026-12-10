@@ -11,12 +11,14 @@ import ParticipantSummaryCard from './ParticipantSummaryCard';
 import ScoringDetailsPanel from './ScoringDetailsPanel';
 import {
   buildProgressPoints,
+  centreTypeFrom,
   formatDateRange,
   parseCompetencyName,
   readableActivityType,
 } from './scoring';
 import type {
   AssessorRecord,
+  CentreType,
   CompletionRow,
   OverviewActivity,
   OverviewAssessmentCenter,
@@ -74,6 +76,7 @@ export default function ParticipantOverview({
   const [assessors, setAssessors] = useState<AssessorRecord[]>([]);
   const [descriptors, setDescriptors] = useState<Record<string, unknown> | null>(null);
   const [progressPoints, setProgressPoints] = useState<ProgressPoint[]>([]);
+  const [centreType, setCentreType] = useState<CentreType | null>(null);
   const [exportingExcel, setExportingExcel] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -274,11 +277,14 @@ export default function ParticipantOverview({
       ]);
       const prePostJson = prePostRes.ok ? await prePostRes.json() : null;
       const readinessJson = readinessRes.ok ? await readinessRes.json() : null;
+      const type = centreTypeFrom(prePostJson?.data);
+      setCentreType(type);
       setProgressPoints(
         buildProgressPoints(
           overviewCompetencies,
           prePostJson?.data?.competencies || [],
-          readinessJson?.data?.competencies || []
+          readinessJson?.data?.competencies || [],
+          type
         )
       );
     } catch (err) {
@@ -388,7 +394,7 @@ export default function ParticipantOverview({
       ) : (
         <>
           <AssessmentCompletionTable rows={completionRows} />
-          <AssessmentProgressCharts competencies={competencies} points={progressPoints} />
+          <AssessmentProgressCharts competencies={competencies} points={progressPoints} centreType={centreType} />
           <ScoringDetailsPanel
             activities={activities}
             competencies={competencies}
