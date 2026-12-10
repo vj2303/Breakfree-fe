@@ -9,7 +9,8 @@ export interface PrePostConflict {
   participant: string;
   competency: string;
   column: string;
-  currentValue: number;
+  /** null when the stored value is not a number (edited by hand). */
+  currentValue: number | null;
   newValue: number;
   currentSource: 'uploaded' | 'assessor';
 }
@@ -94,17 +95,26 @@ const PrePostOverwriteDialog: React.FC<PrePostOverwriteDialogProps> = ({
     };
   }, []);
 
+  // Every control is disabled while saving; keep focus on the dialog rather
+  // than letting it fall to the page behind.
+  useEffect(() => {
+    if (busy && dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
+      dialogRef.current.focus();
+    }
+  }, [busy]);
+
   const count = conflicts.length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div
         ref={dialogRef}
+        tabIndex={-1}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border-2 border-red-600 bg-white shadow-xl"
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col outline-none overflow-hidden rounded-xl border-2 border-red-600 bg-white shadow-xl"
       >
         <div className="flex items-start gap-3 bg-red-600 px-5 py-4 text-white">
           <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
@@ -151,7 +161,11 @@ const PrePostOverwriteDialog: React.FC<PrePostOverwriteDialogProps> = ({
                     <td className="px-3 py-2 text-gray-900">{conflict.competency}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-gray-700">{conflict.column}</td>
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-                      <span className="text-gray-500 line-through">{conflict.currentValue}</span>
+                      {conflict.currentValue === null ? (
+                        <span className="text-gray-500 italic">not a number</span>
+                      ) : (
+                        <span className="text-gray-500 line-through">{conflict.currentValue}</span>
+                      )}
                       <span className="px-1 text-gray-400" aria-label="replaced by">→</span>
                       <span className="font-semibold text-red-700">{conflict.newValue}</span>
                     </td>
