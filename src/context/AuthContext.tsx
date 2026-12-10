@@ -8,6 +8,11 @@ import React, {
   useCallback,
 } from "react";
 import { API_BASE_URL_WITH_API } from "../lib/apiConfig";
+import { installClientHeader, setActiveClientId } from "../lib/activeClient";
+
+// Before any screen fetches: every request to the backend carries the client
+// chosen in the client switcher (BREAK-55).
+installClientHeader();
 
 interface User {
   id: string;
@@ -275,6 +280,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     useState(false);
 
   const clearUserScopedState = useCallback(() => {
+    // The client belongs to the account; the next person chooses their own.
+    setActiveClientId(null);
     setUser(null);
     setParticipantId(null);
     setAssessorId(null);

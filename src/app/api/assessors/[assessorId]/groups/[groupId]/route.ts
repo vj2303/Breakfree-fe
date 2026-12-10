@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { clientHeader } from '@/lib/forwardClient';
 import { SERVER_API_BASE_URL_WITH_API } from '../../../../../../lib/apiConfig';
 export async function GET(
   request: Request,
@@ -34,6 +35,7 @@ export async function GET(
       method: 'GET',
       headers: {
         'Authorization': `Bearer ${token}`,
+        ...clientHeader(request),
         'Content-Type': 'application/json',
       },
     });

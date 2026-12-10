@@ -8,13 +8,13 @@ import Image from "next/image";
 
 export default function Dashboard() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, token, loading } = useAuth();
 
+  // Only once a stored sign-in has been looked for: on a reload, user is
+  // still loading, and sending them to login would sign them out.
   useEffect(() => {
-    if (!user) {
-      router.push("/login");
-    }
-  }, [user, router]);
+    if (!loading && !token) router.push("/login");
+  }, [loading, token, router]);
 
   if (!user) return null; // Optionally show a loading spinner
 

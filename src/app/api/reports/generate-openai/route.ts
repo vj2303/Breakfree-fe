@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { clientHeader } from '@/lib/forwardClient';
 import { SERVER_API_BASE_URL_WITH_API } from "../../../../lib/apiConfig";
 import { generateReport } from "../../../../lib/openai-report/generator";
 import { transformToReportInput } from "../../../../lib/openai-report/transform";
@@ -56,6 +57,7 @@ export async function POST(request: NextRequest) {
           {
             headers: {
               Authorization: authHeader,
+              ...clientHeader(request),
               "Content-Type": "application/json",
             },
           }
@@ -65,6 +67,7 @@ export async function POST(request: NextRequest) {
           {
             headers: {
               Authorization: authHeader,
+              ...clientHeader(request),
               "Content-Type": "application/json",
             },
           }
@@ -74,6 +77,7 @@ export async function POST(request: NextRequest) {
           {
             headers: {
               Authorization: authHeader,
+              ...clientHeader(request),
               "Content-Type": "application/json",
             },
           }
@@ -83,6 +87,7 @@ export async function POST(request: NextRequest) {
           {
             headers: {
               Authorization: authHeader,
+              ...clientHeader(request),
               "Content-Type": "application/json",
             },
           }
