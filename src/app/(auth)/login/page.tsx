@@ -134,7 +134,7 @@ export default function Login() {
           <div className="mb-6 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-center">
             <p className="text-sm text-blue-900">
               username: <span className="font-mono font-semibold">demo</span> · password:{' '}
-              <span className="font-mono font-semibold">test@123</span>
+              <span className="font-mono font-semibold">demo@123</span>
             </p>
           </div>
 
