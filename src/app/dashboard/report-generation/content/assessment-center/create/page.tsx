@@ -11,7 +11,7 @@ import ReportConfigurationStep from "../steps/ReportConfigurationStep";
 import ParticipantAssessorManagementStep from "../steps/ParticipantAssessorManagementStep";
 import { AssessmentFormContext, useAssessmentForm } from "./context";
 import type { FormData } from "./context";
-import type { Activity } from "./context";
+import type { Activity, CentreType } from "./context";
 import { useAuth } from "../../../../../../context/AuthContext";
 import { useSearchParams, useRouter } from "next/navigation";
 import { API_BASE_URL_WITH_API } from "../../../../../../lib/apiConfig";
@@ -55,6 +55,7 @@ const createEmptyFormData = (): FormData => ({
   reportTemplateType: '',
   stage: 'STANDALONE',
   comparesToAssessmentCenterId: null,
+  centreType: 'ASSESSMENT',
   activities: [],
   assignments: [],
   document: null,
@@ -258,6 +259,7 @@ const AssessmentFormProvider: React.FC<{ children: React.ReactNode; editId?: str
                   activityContent: activityId,
                   displayName: displayName,
                   displayInstructions: displayInstructions,
+                  ...(activity.phase === 'POST' || activity.phase === 'PRE' ? { phase: activity.phase } : {}),
                 };
                 return mappedActivity;
               });
@@ -354,6 +356,7 @@ const AssessmentFormProvider: React.FC<{ children: React.ReactNode; editId?: str
                 reportTemplateType: data.reportTemplateType || '',
                 stage: data.stage || 'STANDALONE',
                 comparesToAssessmentCenterId: data.comparesToAssessmentCenterId || null,
+                centreType: (data.centreType === 'DEVELOPMENT' ? 'DEVELOPMENT' : 'ASSESSMENT') as CentreType,
                 activities: mappedActivities,
                 assignments: mappedAssignments,
                 document: null,
@@ -635,7 +638,12 @@ const CreateAssessmentCenterContent = ({ editId }: { editId?: string }) => {
         displayOrder: number;
         displayName: string;
         displayInstructions: string;
+        phase: 'PRE' | 'POST' | null;
       }> = [];
+      // Development centres tag each activity Pre or Post (untagged is Pre);
+      // an assessment centre has no halves.
+      const phaseFor = (activity: Activity): 'PRE' | 'POST' | null =>
+        formData.centreType === 'DEVELOPMENT' ? (activity.phase === 'POST' ? 'POST' : 'PRE') : null;
 
       const hasValidMatrix = matrix.length === competencyIds.length &&
         matrix.length > 0 &&
@@ -656,6 +664,7 @@ const CreateAssessmentCenterContent = ({ editId }: { editId?: string }) => {
                 displayOrder: displayOrder++,
                 displayName: activity.displayName || '',
                 displayInstructions: activity.displayInstructions || '',
+                phase: phaseFor(activity),
               });
             }
           }
@@ -673,6 +682,7 @@ const CreateAssessmentCenterContent = ({ editId }: { editId?: string }) => {
             displayOrder: index + 1,
             displayName: activity.displayName || '',
             displayInstructions: activity.displayInstructions || '',
+            phase: phaseFor(activity),
           });
         });
       }
@@ -714,6 +724,7 @@ const CreateAssessmentCenterContent = ({ editId }: { editId?: string }) => {
       form.append('reportTemplateType', payload.reportTemplateType);
       form.append('stage', payload.stage);
       form.append('comparesToAssessmentCenterId', payload.comparesToAssessmentCenterId);
+      form.append('centreType', formData.centreType || 'ASSESSMENT');
       form.append('activities', JSON.stringify(payload.activities));
       form.append('assignments', JSON.stringify(payload.assignments));
       form.append('descriptors', JSON.stringify(payload.descriptors)); // Include descriptors

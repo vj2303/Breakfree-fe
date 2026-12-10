@@ -17,7 +17,12 @@ export interface Activity {
   // | 'CASE_STUDY'. Persisted from SelectContentStep so downstream wizard
   // steps can show "Group Discussion" instead of generic "Case Study".
   interactiveActivityType?: string;
+  // Development centres (BREAK-57): which half the activity belongs to.
+  // Absent means Pre.
+  phase?: ActivityPhase;
 }
+
+export type ActivityPhase = 'PRE' | 'POST';
 
 // Updated Assignment interface to support multiple assessors per activity
 export interface ActivityAssignment {
@@ -49,6 +54,13 @@ export interface Descriptors {
 
 export type AssessmentStage = 'PRE' | 'POST' | 'STANDALONE';
 
+/**
+ * BREAK-57. An assessment centre is a one-time assessment with one score per
+ * competency; a development centre runs a pre-assessment, training and a
+ * post-assessment in the same centre.
+ */
+export type CentreType = 'ASSESSMENT' | 'DEVELOPMENT';
+
 export interface FormData {
   name: string;
   description: string;
@@ -57,6 +69,7 @@ export interface FormData {
   // Pre/Post tagging (BREAK-9). A POST centre links to its PRE centre.
   stage?: AssessmentStage;
   comparesToAssessmentCenterId?: string | null;
+  centreType?: CentreType;
   competencyIds: string[];
   selectedCompetenciesData: CompetencyData[];
   reportTemplateName: string;
