@@ -1,0 +1,171 @@
+'use client';
+
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
+
+/** One uploaded score that would replace an earlier one (from the upload's 409 answer). */
+export interface PrePostConflict {
+  row?: number;
+  participant: string;
+  competency: string;
+  column: string;
+  currentValue: number;
+  newValue: number;
+  currentSource: 'uploaded' | 'assessor';
+}
+
+interface PrePostOverwriteDialogProps {
+  assessmentCenterName: string;
+  conflicts: PrePostConflict[];
+  /** Scores in the file that fill an empty slot; saved whichever choice is made. */
+  newValues: number;
+  busy: boolean;
+  onOverwrite: () => void;
+  onSkip: () => void;
+  onCancel: () => void;
+}
+
+const SOURCE_LABEL: Record<PrePostConflict['currentSource'], string> = {
+  uploaded: 'Uploaded',
+  assessor: 'Assessor rating',
+};
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/**
+ * Shown before an upload replaces existing scores (BREAK-54). Nothing has been
+ * saved at this point. Every score that would change is listed, and replacing
+ * them needs an explicit tick; the admin can instead save only the new scores,
+ * or cancel.
+ */
+const PrePostOverwriteDialog: React.FC<PrePostOverwriteDialogProps> = ({
+  assessmentCenterName,
+  conflicts,
+  newValues,
+  busy,
+  onOverwrite,
+  onSkip,
+  onCancel,
+}) => {
+  const [understood, setUnderstood] = useState(false);
+  const checkboxRef = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+
+  useEffect(() => {
+    checkboxRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) onCancel();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onCancel]);
+
+  const count = conflicts.length;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border-2 border-red-600 bg-white shadow-xl"
+      >
+        <div className="flex items-start gap-3 bg-red-600 px-5 py-4 text-white">
+          <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0" aria-hidden="true" />
+          <div>
+            <h2 id={titleId} className="text-lg font-semibold">
+              This will permanently replace {plural(count, 'existing score')}.
+            </h2>
+            <p className="text-sm text-red-50">This cannot be undone. Nothing has been saved yet.</p>
+          </div>
+        </div>
+
+        <div className="space-y-3 overflow-y-auto px-5 py-4">
+          <p id={descriptionId} className="text-sm text-gray-700">
+            The file for <span className="font-medium text-gray-900">{assessmentCenterName}</span> has
+            different values for these scores.
+            {newValues > 0 && ` Its ${plural(newValues, 'new score')} will be saved whichever you choose.`}
+          </p>
+
+          <div className="overflow-x-auto rounded-lg border border-red-200">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-red-50 text-xs uppercase tracking-wide text-red-800">
+                <tr>
+                  <th scope="col" className="px-3 py-2 font-medium">Row</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Participant</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Competency</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Column</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Current → New</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Current from</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-red-100">
+                {conflicts.map((conflict, index) => (
+                  <tr key={`${conflict.participant}-${conflict.competency}-${conflict.column}-${index}`}>
+                    <td className="px-3 py-2 tabular-nums text-gray-500">{conflict.row ?? '—'}</td>
+                    <td className="max-w-[14rem] truncate px-3 py-2 text-gray-900" title={conflict.participant}>
+                      {conflict.participant}
+                    </td>
+                    <td className="px-3 py-2 text-gray-900">{conflict.competency}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-gray-700">{conflict.column}</td>
+                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                      <span className="text-gray-500 line-through">{conflict.currentValue}</span>
+                      <span className="px-1 text-gray-400" aria-label="replaced by">→</span>
+                      <span className="font-semibold text-red-700">{conflict.newValue}</span>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-gray-700">
+                      {SOURCE_LABEL[conflict.currentSource]}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <label className="flex cursor-pointer items-start gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-900">
+            <input
+              ref={checkboxRef}
+              type="checkbox"
+              checked={understood}
+              onChange={(event) => setUnderstood(event.target.checked)}
+              disabled={busy}
+              className="mt-0.5 h-4 w-4 accent-red-600"
+            />
+            <span>I understand existing scores will be replaced. Every replacement is recorded.</span>
+          </label>
+        </div>
+
+        <div className="flex flex-col-reverse gap-2 border-t border-gray-200 px-5 py-4 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy}
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            Cancel upload
+          </button>
+          <button
+            type="button"
+            onClick={onSkip}
+            disabled={busy}
+            className="rounded-lg border border-gray-900 px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-100 disabled:opacity-50"
+          >
+            Skip overwrites — save only new scores
+          </button>
+          <button
+            type="button"
+            onClick={onOverwrite}
+            disabled={!understood || busy}
+            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-red-300"
+          >
+            {busy ? 'Saving…' : `Overwrite ${plural(count, 'score')}`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default PrePostOverwriteDialog;

@@ -7,6 +7,7 @@ import { API_V1_BASE_URL } from '@/lib/apiConfig';
 import { downloadParticipantReportPdf } from '@/lib/reports/participantReportPdf';
 import ActionMenu from '@/components/ui/ActionMenu';
 import GroupsList from './GroupsList';
+import PrePostOverwriteDialog, { PrePostConflict } from './PrePostOverwriteDialog';
 import StatTile from './StatTile';
 import ParticipantOverview from './participantOverview/ParticipantOverview';
 import { initials } from './participantOverview/scoring';
@@ -109,7 +110,15 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
   } | null>(null);
   const [downloadingTemplate, setDownloadingTemplate] = useState<string | null>(null);
   const prePostFileRef = React.useRef<HTMLInputElement>(null);
-  const [pendingPrePostACId, setPendingPrePostACId] = useState<string | null>(null);
+  const [pendingPrePostAC, setPendingPrePostAC] = useState<{ id: string; name: string } | null>(null);
+  /** An upload held back because it would replace existing scores, waiting for the admin's choice. */
+  const [overwritePrompt, setOverwritePrompt] = useState<{
+    acId: string;
+    acName: string;
+    file: File;
+    conflicts: PrePostConflict[];
+    newValues: number;
+  } | null>(null);
   /** Hides assessment centers nobody has scored yet, so the list reads like a live cohort. */
   const [showOnlyScored, setShowOnlyScored] = useState(true);
   /** Set when an assessment center row is opened in the full Participant Overview. */
@@ -420,7 +429,18 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
     }
   };
 
-  const handleUploadPrePostScores = async (assessmentCenterId: string, file: File) => {
+  /**
+   * Uploads a Pre/Post sheet. Without a mode the server saves nothing if any
+   * earlier uploaded score would change, and answers 409 with the list; the
+   * admin then chooses in the overwrite dialog and the same file is sent again
+   * with that choice.
+   */
+  const handleUploadPrePostScores = async (
+    assessmentCenterId: string,
+    assessmentCenterName: string,
+    file: File,
+    mode?: 'overwrite' | 'skip'
+  ) => {
     if (!token) return;
     setUploadingPrePost(assessmentCenterId);
     setPrePostUploadStatus(null);
@@ -429,6 +449,8 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
       const formData = new FormData();
       formData.append('file', file);
       formData.append('assessmentCenterId', assessmentCenterId);
+      if (mode) formData.append('mode', mode);
+      if (mode === 'overwrite') formData.append('confirmOverwrite', 'true');
 
       const response = await fetch(`${API_V1_BASE_URL}/pre-post-scores/upload`, {
         method: 'POST',
@@ -439,6 +461,17 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
       });
 
       const data = await response.json();
+      if (response.status === 409 && data.needsConfirmation) {
+        setOverwritePrompt({
+          acId: assessmentCenterId,
+          acName: assessmentCenterName,
+          file,
+          conflicts: data.data?.conflicts ?? [],
+          newValues: data.data?.newValues ?? 0,
+        });
+        return;
+      }
+      setOverwritePrompt(null);
       // A file where every row failed comes back as an error but still lists
       // the rows, which are what the admin needs to fix it.
       if ((!response.ok || !data.success) && !data.data?.rowErrors?.length) {
@@ -451,8 +484,10 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
         measuresUploaded = [],
         rowErrors = [],
         warnings = [],
+        alreadyStored = false,
       } = data.data || {};
       const columns = measuresUploaded.length > 0 ? ` (${measuresUploaded.join(', ')})` : '';
+      const nothingNew = valuesRead === 0 && (alreadyStored || rowErrors.length === 0);
       setPrePostUploadStatus({
         acId: assessmentCenterId,
         message:
@@ -460,14 +495,19 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
             ? `Saved ${valuesRead} score${valuesRead === 1 ? '' : 's'} for ${savedCount} participant${
                 savedCount === 1 ? '' : 's'
               }${columns}.${rowErrors.length > 0 ? ` ${rowErrors.length} row${rowErrors.length === 1 ? '' : 's'} could not be used:` : ''}`
-            : `No scores were saved.${rowErrors.length > 0 ? ' Fix these rows and upload again:' : ''}`,
+            : nothingNew
+              ? `No new scores to save; the file matches what is stored.${
+                  rowErrors.length > 0 ? ` ${rowErrors.length} row${rowErrors.length === 1 ? '' : 's'} could not be used:` : ''
+                }`
+              : `No scores were saved.${rowErrors.length > 0 ? ' Fix these rows and upload again:' : ''}`,
         // Rows that failed are the point of the message, so a file that saved
         // nothing reads as a problem rather than a success.
-        type: valuesRead > 0 ? 'success' : 'error',
+        type: valuesRead > 0 || nothingNew ? 'success' : 'error',
         rowErrors,
         warnings,
       });
     } catch (err) {
+      setOverwritePrompt(null);
       setPrePostUploadStatus({
         acId: assessmentCenterId,
         message: err instanceof Error ? err.message : 'Upload failed',
@@ -510,19 +550,30 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
     }
   };
 
-  const triggerPrePostUpload = (assessmentCenterId: string) => {
-    setPendingPrePostACId(assessmentCenterId);
+  const triggerPrePostUpload = (assessmentCenterId: string, assessmentCenterName: string) => {
+    setPendingPrePostAC({ id: assessmentCenterId, name: assessmentCenterName });
     prePostFileRef.current?.click();
   };
 
   const onPrePostFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file && pendingPrePostACId) {
-      handleUploadPrePostScores(pendingPrePostACId, file);
+    if (file && pendingPrePostAC) {
+      handleUploadPrePostScores(pendingPrePostAC.id, pendingPrePostAC.name, file);
     }
     e.target.value = '';
-    setPendingPrePostACId(null);
+    setPendingPrePostAC(null);
   };
+
+  const cancelOverwritePrompt = useCallback(() => {
+    if (overwritePrompt) {
+      setPrePostUploadStatus({
+        acId: overwritePrompt.acId,
+        message: 'Upload cancelled. No scores were saved.',
+        type: 'error',
+      });
+    }
+    setOverwritePrompt(null);
+  }, [overwritePrompt]);
 
   /** Swap between the list and the overview, scrolling back to the top so the new view is framed. */
   const openOverview = (
@@ -612,6 +663,22 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
         accept=".xlsx,.xls"
         className="hidden"
       />
+
+      {overwritePrompt && (
+        <PrePostOverwriteDialog
+          assessmentCenterName={overwritePrompt.acName}
+          conflicts={overwritePrompt.conflicts}
+          newValues={overwritePrompt.newValues}
+          busy={uploadingPrePost === overwritePrompt.acId}
+          onOverwrite={() =>
+            handleUploadPrePostScores(overwritePrompt.acId, overwritePrompt.acName, overwritePrompt.file, 'overwrite')
+          }
+          onSkip={() =>
+            handleUploadPrePostScores(overwritePrompt.acId, overwritePrompt.acName, overwritePrompt.file, 'skip')
+          }
+          onCancel={cancelOverwritePrompt}
+        />
+      )}
 
       {/* Report Structure Selector */}
       <div className="rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -951,7 +1018,7 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
                                 loading: uploadingPrePost === ac.id,
                                 description:
                                   'Pre / Post × Readiness / Application — upload any of the four',
-                                onSelect: () => triggerPrePostUpload(ac.id),
+                                onSelect: () => triggerPrePostUpload(ac.id, ac.displayName || ac.name),
                               },
                             ]}
                           />
