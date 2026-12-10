@@ -398,13 +398,25 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
     });
   }, [rollups, periodFilter]);
 
+  // A participant whose pre/post figures failed to load has no centre type and
+  // would fall back to all-activity averages; once the centre's type is known,
+  // they are left out of the averages rather than mixed in.
+  const unloaded = useMemo(
+    () => (centreType ? visibleRollups.filter((entry) => !entry.centreType) : []),
+    [visibleRollups, centreType]
+  );
+  const averagedRollups = useMemo(
+    () => (unloaded.length > 0 ? visibleRollups.filter((entry) => entry.centreType) : visibleRollups),
+    [visibleRollups, unloaded]
+  );
+
   // ---- Aggregates ----
   const { chartPoints, tableRows } = useMemo(() => {
     const points: ProgressPoint[] = [];
     const rows: CompetencyChangeRow[] = [];
 
     competencies.forEach((competency, index) => {
-      const perParticipant = visibleRollups
+      const perParticipant = averagedRollups
         .map((entry) => entry.points[index])
         .filter((point): point is ProgressPoint => Boolean(point));
 
@@ -431,7 +443,7 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
 
       const trace: CompetencyTrace = {
         competencyId: competency.id,
-        participants: visibleRollups
+        participants: averagedRollups
           .map((entry) => entry.trace?.[competency.id])
           .filter((entry): entry is TraceParticipantEntry => Boolean(entry)),
       };
@@ -447,7 +459,7 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
     });
 
     return { chartPoints: points, tableRows: rows };
-  }, [competencies, visibleRollups]);
+  }, [competencies, averagedRollups]);
 
   const completedCount = visibleRollups.filter((entry) => entry.completed).length;
   const scoredCount = visibleRollups.filter((entry) => entry.scored).length;
@@ -584,6 +596,14 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
+        </div>
+      )}
+
+      {unloaded.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Pre/post scores could not be loaded for{' '}
+          {unloaded.map((entry) => entry.participant.name).join(', ')}, so{' '}
+          {unloaded.length === 1 ? 'they are' : 'they are all'} left out of the averages below. Reload to try again.
         </div>
       )}
 

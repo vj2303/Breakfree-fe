@@ -368,6 +368,14 @@ const SelectContentStep: React.FC = () => {
               );
             })}
           </div>
+          {formData.savedCentreType && formData.savedCentreType !== centreType && (
+            <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+              {centreType === 'DEVELOPMENT'
+                ? 'This centre was saved as an assessment centre. Once it is a development centre, its scores are shown as Pre and Post, '
+                : 'This centre was saved as a development centre. Once it is an assessment centre, it shows one score per competency and no Pre or Post, '}
+              and any choices made between uploaded and app scores are asked for again at the next upload.
+            </p>
+          )}
         </fieldset>
       </div>
 

@@ -31,11 +31,17 @@ export interface ScoreChoiceInput {
   competency: string;
   column: string;
   use: 'uploaded' | 'app';
+  /** The two figures the admin saw; the choice holds only for them. */
+  uploaded: number;
+  app: number;
 }
 
 interface PrePostReviewDialogProps {
   assessmentCenterName: string;
+  /** Disagreements if the file replaces earlier uploaded scores (or there are none to replace). */
   appConflicts: AppConflict[];
+  /** Disagreements if the earlier uploaded scores are kept instead. */
+  appConflictsIfKept?: AppConflict[];
   /** Earlier uploaded scores this file would replace. */
   overwrites: PrePostConflict[];
   /** Scores that fill an empty slot; saved whatever is chosen. */
@@ -52,8 +58,8 @@ const APP_SOURCE_LABEL: Record<AppConflict['appSource'], string> = {
 };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const keyOf = (c: { participantId: string; competency: string; column: string }) =>
-  `${c.participantId}|${c.competency}|${c.column}`;
+const keyOf = (c: AppConflict) =>
+  `${c.participantId}|${c.competency}|${c.column}|${c.uploadedValue}|${c.appValue}`;
 /** "K1 - Operational Excellence" reads as K1 in a dense table; the full name is in the title. */
 const shortCompetency = (name: string) => name.split(/\s+-\s+/)[0] || name;
 
@@ -64,7 +70,8 @@ const shortCompetency = (name: string) => name.split(/\s+-\s+/)[0] || name;
  */
 const PrePostReviewDialog: React.FC<PrePostReviewDialogProps> = ({
   assessmentCenterName,
-  appConflicts,
+  appConflicts: ifReplaced,
+  appConflictsIfKept,
   overwrites,
   newValues,
   busy,
@@ -110,6 +117,14 @@ const PrePostReviewDialog: React.FC<PrePostReviewDialogProps> = ({
     };
   }, []);
 
+  // Which figures disagree depends on whether earlier uploads are replaced, so
+  // the disagreements are listed once that is answered.
+  const askOverwriteFirst = overwrites.length > 0 && overwrite === null;
+  const appConflicts = askOverwriteFirst
+    ? []
+    : overwrite === 'skip' && appConflictsIfKept
+      ? appConflictsIfKept
+      : ifReplaced;
   const decided = appConflicts.filter((c) => picks[keyOf(c)]).length;
   const remaining = appConflicts.length - decided;
   const ready = remaining === 0 && overwrite !== null;
@@ -118,11 +133,14 @@ const PrePostReviewDialog: React.FC<PrePostReviewDialogProps> = ({
 
   const heading = useMemo(() => {
     const parts = [
-      appConflicts.length > 0 ? `${plural(appConflicts.length, 'score')} differ from the app` : '',
+      appConflicts.length > 0 ? `${plural(appConflicts.length, 'score')} ${appConflicts.length === 1 ? 'differs' : 'differ'} from the app` : '',
+      askOverwriteFirst && (ifReplaced.length > 0 || (appConflictsIfKept?.length ?? 0) > 0)
+        ? 'some scores differ from the app'
+        : '',
       overwrites.length > 0 ? `${plural(overwrites.length, 'earlier upload')} would be replaced` : '',
     ].filter(Boolean);
     return parts.join(' · ');
-  }, [appConflicts.length, overwrites.length]);
+  }, [appConflicts.length, askOverwriteFirst, ifReplaced.length, appConflictsIfKept, overwrites.length]);
 
   const save = () => {
     if (!ready) return;
@@ -132,6 +150,8 @@ const PrePostReviewDialog: React.FC<PrePostReviewDialogProps> = ({
         competency: c.competency,
         column: c.column,
         use: picks[keyOf(c)] as 'uploaded' | 'app',
+        uploaded: c.uploadedValue,
+        app: c.appValue,
       })),
       overwrites.length > 0 ? (overwrite as 'overwrite' | 'skip') : undefined
     );
@@ -167,6 +187,69 @@ const PrePostReviewDialog: React.FC<PrePostReviewDialogProps> = ({
         </div>
 
         <div className="space-y-6 overflow-y-auto px-6 py-5">
+          {overwrites.length > 0 && (
+            <section aria-labelledby={`${titleId}-over`}>
+              <h3 id={`${titleId}-over`} className="text-sm font-semibold text-gray-900">
+                Replace earlier uploaded scores?
+              </h3>
+              <p className="mb-3 text-sm text-gray-600">
+                This file has different values for {plural(overwrites.length, 'score')} uploaded before. A replacement
+                is recorded in the change log.
+              </p>
+              <div className="mb-3 overflow-x-auto rounded-lg border border-gray-200">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-gray-50 text-xs font-medium text-gray-600">
+                    <tr>
+                      <th scope="col" className="px-3 py-2">Row</th>
+                      <th scope="col" className="px-3 py-2">Participant</th>
+                      <th scope="col" className="px-3 py-2">Competency</th>
+                      <th scope="col" className="px-3 py-2">Score</th>
+                      <th scope="col" className="px-3 py-2">Earlier → In this file</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {overwrites.map((o, i) => (
+                      <tr key={`${o.participant}-${o.competency}-${o.column}-${i}`}>
+                        <td className="px-3 py-2 tabular-nums text-gray-500">{o.row ?? '—'}</td>
+                        <td className="max-w-[14rem] truncate px-3 py-2 text-gray-900" title={o.participant}>
+                          {o.participant}
+                        </td>
+                        <td className="px-3 py-2 text-gray-900" title={o.competency}>{shortCompetency(o.competency)}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-gray-700">{o.column}</td>
+                        <td className="whitespace-nowrap px-3 py-2 tabular-nums">
+                          <span className="text-gray-500">{o.currentValue ?? 'not a number'}</span>
+                          <span className="px-1 text-gray-400" aria-label="replaced by">→</span>
+                          <span className="font-semibold text-gray-900">{o.newValue}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div role="radiogroup" aria-labelledby={`${titleId}-over`} className="flex flex-col gap-2 sm:flex-row">
+                {([
+                  ['overwrite', 'Replace them with this file'],
+                  ['skip', 'Keep the earlier scores'],
+                ] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={overwrite === value}
+                    onClick={() => setOverwrite(value)}
+                    disabled={busy}
+                    className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 disabled:opacity-50 ${
+                      overwrite === value
+                        ? 'border-gray-900 bg-gray-900 text-white'
+                        : 'border-gray-300 text-gray-800 hover:bg-gray-50'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           {appConflicts.length > 0 && (
             <section aria-labelledby={`${titleId}-app`}>
               <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
@@ -267,77 +350,14 @@ const PrePostReviewDialog: React.FC<PrePostReviewDialogProps> = ({
             </section>
           )}
 
-          {overwrites.length > 0 && (
-            <section aria-labelledby={`${titleId}-over`}>
-              <h3 id={`${titleId}-over`} className="text-sm font-semibold text-gray-900">
-                Replace earlier uploaded scores?
-              </h3>
-              <p className="mb-3 text-sm text-gray-600">
-                This file has different values for {plural(overwrites.length, 'score')} uploaded before. A replacement
-                is recorded in the change log.
-              </p>
-              <div className="mb-3 overflow-x-auto rounded-lg border border-gray-200">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-gray-50 text-xs font-medium text-gray-600">
-                    <tr>
-                      <th scope="col" className="px-3 py-2">Row</th>
-                      <th scope="col" className="px-3 py-2">Participant</th>
-                      <th scope="col" className="px-3 py-2">Competency</th>
-                      <th scope="col" className="px-3 py-2">Score</th>
-                      <th scope="col" className="px-3 py-2">Earlier → In this file</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {overwrites.map((o, i) => (
-                      <tr key={`${o.participant}-${o.competency}-${o.column}-${i}`}>
-                        <td className="px-3 py-2 tabular-nums text-gray-500">{o.row ?? '—'}</td>
-                        <td className="max-w-[14rem] truncate px-3 py-2 text-gray-900" title={o.participant}>
-                          {o.participant}
-                        </td>
-                        <td className="px-3 py-2 text-gray-900" title={o.competency}>{shortCompetency(o.competency)}</td>
-                        <td className="whitespace-nowrap px-3 py-2 text-gray-700">{o.column}</td>
-                        <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-                          <span className="text-gray-500">{o.currentValue ?? 'not a number'}</span>
-                          <span className="px-1 text-gray-400" aria-label="replaced by">→</span>
-                          <span className="font-semibold text-gray-900">{o.newValue}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div role="radiogroup" aria-labelledby={`${titleId}-over`} className="flex flex-col gap-2 sm:flex-row">
-                {([
-                  ['overwrite', 'Replace them with this file'],
-                  ['skip', 'Keep the earlier scores'],
-                ] as const).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={overwrite === value}
-                    onClick={() => setOverwrite(value)}
-                    disabled={busy}
-                    className={`rounded-lg border px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 disabled:opacity-50 ${
-                      overwrite === value
-                        ? 'border-gray-900 bg-gray-900 text-white'
-                        : 'border-gray-300 text-gray-800 hover:bg-gray-50'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
         </div>
 
         <div className="flex flex-col-reverse items-stretch gap-3 border-t border-gray-200 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-gray-600" aria-live="polite">
-            {remaining > 0
-              ? `${plural(remaining, 'score')} still to choose`
-              : overwrite === null
-                ? 'Choose whether to replace earlier scores'
+            {askOverwriteFirst
+              ? 'Choose whether to replace earlier scores'
+              : remaining > 0
+                ? `${plural(remaining, 'score')} still to choose`
                 : 'Ready to save'}
           </p>
           <div className="flex flex-col-reverse gap-2 sm:flex-row">

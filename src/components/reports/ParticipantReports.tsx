@@ -119,7 +119,12 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
     fileName: string;
     conflicts: PrePostConflict[];
     appConflicts: AppConflict[];
+    appConflictsIfKept?: AppConflict[];
     newValues: number;
+    /** What the admin already decided in earlier rounds; sent again with the next. */
+    mode?: 'overwrite' | 'skip';
+    choices: ScoreChoiceInput[];
+    round: number;
   } | null>(null);
   /** Hides assessment centers nobody has scored yet, so the list reads like a live cohort. */
   const [showOnlyScored, setShowOnlyScored] = useState(true);
@@ -474,7 +479,11 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
           fileName,
           conflicts: data.data?.conflicts ?? [],
           appConflicts: data.data?.appConflicts ?? [],
+          appConflictsIfKept: data.data?.appConflictsIfKept,
           newValues: data.data?.newValues ?? 0,
+          mode,
+          choices: choices ?? [],
+          round: Date.now(),
         });
         return;
       }
@@ -683,8 +692,10 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
 
       {overwritePrompt && (
         <PrePostReviewDialog
+          key={overwritePrompt.round}
           assessmentCenterName={overwritePrompt.acName}
           appConflicts={overwritePrompt.appConflicts}
+          appConflictsIfKept={overwritePrompt.appConflictsIfKept}
           overwrites={overwritePrompt.conflicts}
           newValues={overwritePrompt.newValues}
           busy={uploadingPrePost === overwritePrompt.acId}
@@ -694,8 +705,8 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
               overwritePrompt.acName,
               overwritePrompt.file,
               overwritePrompt.fileName,
-              overwrite,
-              choices
+              overwrite ?? overwritePrompt.mode,
+              [...overwritePrompt.choices, ...choices]
             )
           }
           onCancel={cancelOverwritePrompt}

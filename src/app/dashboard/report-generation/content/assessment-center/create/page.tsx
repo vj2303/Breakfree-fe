@@ -357,6 +357,7 @@ const AssessmentFormProvider: React.FC<{ children: React.ReactNode; editId?: str
                 stage: data.stage || 'STANDALONE',
                 comparesToAssessmentCenterId: data.comparesToAssessmentCenterId || null,
                 centreType: (data.centreType === 'DEVELOPMENT' ? 'DEVELOPMENT' : 'ASSESSMENT') as CentreType,
+                savedCentreType: (data.centreType === 'DEVELOPMENT' ? 'DEVELOPMENT' : 'ASSESSMENT') as CentreType,
                 activities: mappedActivities,
                 assignments: mappedAssignments,
                 document: null,

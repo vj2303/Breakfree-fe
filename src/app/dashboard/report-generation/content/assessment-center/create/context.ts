@@ -70,6 +70,8 @@ export interface FormData {
   stage?: AssessmentStage;
   comparesToAssessmentCenterId?: string | null;
   centreType?: CentreType;
+  /** The type the centre was saved with, when editing one. */
+  savedCentreType?: CentreType;
   competencyIds: string[];
   selectedCompetenciesData: CompetencyData[];
   reportTemplateName: string;
