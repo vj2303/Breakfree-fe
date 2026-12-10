@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { clientHeader } from '@/lib/forwardClient';
 import { SERVER_API_BASE_URL_WITH_API } from '../../../../lib/apiConfig';
 
 export async function GET(
@@ -22,6 +23,7 @@ export async function GET(
       method: 'GET',
       headers: {
         'Authorization': `Bearer ${token}`,
+        ...clientHeader(request),
         'Content-Type': 'application/json',
       },
     });
@@ -74,6 +76,7 @@ export async function PATCH(
       headers: {
         // Do NOT set Content-Type — fetch sets it automatically with the correct multipart boundary
         'Authorization': authHeader,
+        ...clientHeader(request),
       },
       body: forwardForm,
     });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { clientHeader } from '@/lib/forwardClient';
 import { SERVER_API_BASE_URL_WITH_API } from '../../../../../lib/apiConfig';
 
 export async function POST(
@@ -33,6 +34,7 @@ export async function POST(
         method: 'POST',
         headers: {
           'Authorization': authHeader,
+          ...clientHeader(request),
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({

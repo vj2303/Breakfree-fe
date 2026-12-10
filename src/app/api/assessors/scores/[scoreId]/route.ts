@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { clientHeader } from '@/lib/forwardClient';
 import { SERVER_API_BASE_URL_WITH_API } from '../../../../../lib/apiConfig';
 
 export async function PATCH(
@@ -23,6 +24,7 @@ export async function PATCH(
       headers: {
         'Content-Type': 'application/json',
         'Authorization': authHeader,
+        ...clientHeader(request),
       },
       body: JSON.stringify(body),
     });

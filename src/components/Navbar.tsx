@@ -5,6 +5,7 @@ import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { ChevronDown, LogOut, Settings, User } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import ClientSwitcher from '@/components/ClientSwitcher'
 
 export default function Navbar() {
   const router = useRouter()
@@ -66,9 +67,10 @@ export default function Navbar() {
       <header className="bg-white  border-b border-gray-200 relative z-50">
         <div className="px-4 sm:px-6">
           <div className="flex justify-between items-center h-16">
+            <div className="flex min-w-0 items-center gap-4">
             {/* Logo */}
             <div 
-              className="flex items-center cursor-pointer hover:opacity-80 transition-opacity"
+              className="flex shrink-0 items-center cursor-pointer hover:opacity-80 transition-opacity"
               onClick={handleLogoClick}
             >
               <Image
@@ -78,9 +80,14 @@ export default function Navbar() {
                 height={131}
                 className="mr-3 w-10 h-auto"
               />
-              <span className="text-lg font-semibold text-gray-900">
+              <span className="hidden text-lg font-semibold text-gray-900 md:inline">
                 Breakfree Consulting
               </span>
+            </div>
+
+            {/* The client whose data this screen shows (BREAK-55) */}
+            <span className="h-6 w-px shrink-0 bg-gray-200" aria-hidden />
+            <ClientSwitcher />
             </div>
 
             {/* User Profile Dropdown */}
