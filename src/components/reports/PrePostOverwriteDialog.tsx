@@ -19,6 +19,8 @@ interface PrePostOverwriteDialogProps {
   conflicts: PrePostConflict[];
   /** Scores in the file that fill an empty slot; saved whichever choice is made. */
   newValues: number;
+  /** Application scores in the file that will not be used because assessors scored them. */
+  assessorKept: number;
   busy: boolean;
   onOverwrite: () => void;
   onSkip: () => void;
@@ -42,30 +44,62 @@ const PrePostOverwriteDialog: React.FC<PrePostOverwriteDialogProps> = ({
   assessmentCenterName,
   conflicts,
   newValues,
+  assessorKept,
   busy,
   onOverwrite,
   onSkip,
   onCancel,
 }) => {
   const [understood, setUnderstood] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const checkboxRef = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const descriptionId = useId();
+  // Latest props for the key handler, so the effect below runs once only and
+  // never moves focus while a request is in flight.
+  const latest = useRef({ busy, onCancel });
+  latest.current = { busy, onCancel };
 
   useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
     checkboxRef.current?.focus();
+
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onCancel();
+      if (event.key === 'Escape' && !latest.current.busy) {
+        latest.current.onCancel();
+        return;
+      }
+      // Keep Tab inside the dialog: the page behind it is not reachable.
+      if (event.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])')
+      );
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const inside = dialogRef.current.contains(document.activeElement);
+      if (event.shiftKey && (document.activeElement === first || !inside)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !inside)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onCancel]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      // Back to where the admin was, if that is still on the page.
+      if (opener && document.contains(opener)) opener.focus();
+    };
+  }, []);
 
   const count = conflicts.length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div
+        ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -88,6 +122,12 @@ const PrePostOverwriteDialog: React.FC<PrePostOverwriteDialogProps> = ({
             different values for these scores.
             {newValues > 0 && ` Its ${plural(newValues, 'new score')} will be saved whichever you choose.`}
           </p>
+          {assessorKept > 0 && (
+            <p className="text-sm text-gray-700">
+              {plural(assessorKept, 'Application score')} in the file will not be used, because assessors have
+              already scored {assessorKept === 1 ? 'that competency' : 'those competencies'}. Assessor scores always stand.
+            </p>
+          )}
 
           <div className="overflow-x-auto rounded-lg border border-red-200">
             <table className="w-full text-left text-sm">

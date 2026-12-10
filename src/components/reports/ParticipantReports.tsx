@@ -115,9 +115,11 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
   const [overwritePrompt, setOverwritePrompt] = useState<{
     acId: string;
     acName: string;
-    file: File;
+    file: Blob;
+    fileName: string;
     conflicts: PrePostConflict[];
     newValues: number;
+    assessorKept: number;
   } | null>(null);
   /** Hides assessment centers nobody has scored yet, so the list reads like a live cohort. */
   const [showOnlyScored, setShowOnlyScored] = useState(true);
@@ -438,7 +440,8 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
   const handleUploadPrePostScores = async (
     assessmentCenterId: string,
     assessmentCenterName: string,
-    file: File,
+    file: Blob,
+    fileName: string,
     mode?: 'overwrite' | 'skip'
   ) => {
     if (!token) return;
@@ -447,7 +450,7 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
 
     try {
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', file, fileName);
       formData.append('assessmentCenterId', assessmentCenterId);
       if (mode) formData.append('mode', mode);
       if (mode === 'overwrite') formData.append('confirmOverwrite', 'true');
@@ -466,8 +469,10 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
           acId: assessmentCenterId,
           acName: assessmentCenterName,
           file,
+          fileName,
           conflicts: data.data?.conflicts ?? [],
           newValues: data.data?.newValues ?? 0,
+          assessorKept: data.data?.assessorKept?.length ?? 0,
         });
         return;
       }
@@ -484,10 +489,12 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
         measuresUploaded = [],
         rowErrors = [],
         warnings = [],
-        alreadyStored = false,
+        nothingNew: serverNothingNew = false,
       } = data.data || {};
       const columns = measuresUploaded.length > 0 ? ` (${measuresUploaded.join(', ')})` : '';
-      const nothingNew = valuesRead === 0 && (alreadyStored || rowErrors.length === 0);
+      // Nothing needed saving (same values, skipped, or assessor-owned): the
+      // server's message and warnings say which, so show them as they are.
+      const nothingNew = valuesRead === 0 && (serverNothingNew || rowErrors.length === 0);
       setPrePostUploadStatus({
         acId: assessmentCenterId,
         message:
@@ -496,7 +503,7 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
                 savedCount === 1 ? '' : 's'
               }${columns}.${rowErrors.length > 0 ? ` ${rowErrors.length} row${rowErrors.length === 1 ? '' : 's'} could not be used:` : ''}`
             : nothingNew
-              ? `No new scores to save; the file matches what is stored.${
+              ? `${data.message || 'No new scores to save.'}${
                   rowErrors.length > 0 ? ` ${rowErrors.length} row${rowErrors.length === 1 ? '' : 's'} could not be used:` : ''
                 }`
               : `No scores were saved.${rowErrors.length > 0 ? ' Fix these rows and upload again:' : ''}`,
@@ -558,7 +565,15 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
   const onPrePostFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file && pendingPrePostAC) {
-      handleUploadPrePostScores(pendingPrePostAC.id, pendingPrePostAC.name, file);
+      const { id, name } = pendingPrePostAC;
+      // Read the file once: a confirmed overwrite must send exactly what the
+      // warning listed, even if the file on disk is edited or moved meanwhile.
+      file
+        .arrayBuffer()
+        .then((bytes) => handleUploadPrePostScores(id, name, new Blob([bytes], { type: file.type }), file.name))
+        .catch(() =>
+          setPrePostUploadStatus({ acId: id, message: 'Could not read that file. Choose it again.', type: 'error' })
+        );
     }
     e.target.value = '';
     setPendingPrePostAC(null);
@@ -669,12 +684,25 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
           assessmentCenterName={overwritePrompt.acName}
           conflicts={overwritePrompt.conflicts}
           newValues={overwritePrompt.newValues}
+          assessorKept={overwritePrompt.assessorKept}
           busy={uploadingPrePost === overwritePrompt.acId}
           onOverwrite={() =>
-            handleUploadPrePostScores(overwritePrompt.acId, overwritePrompt.acName, overwritePrompt.file, 'overwrite')
+            handleUploadPrePostScores(
+              overwritePrompt.acId,
+              overwritePrompt.acName,
+              overwritePrompt.file,
+              overwritePrompt.fileName,
+              'overwrite'
+            )
           }
           onSkip={() =>
-            handleUploadPrePostScores(overwritePrompt.acId, overwritePrompt.acName, overwritePrompt.file, 'skip')
+            handleUploadPrePostScores(
+              overwritePrompt.acId,
+              overwritePrompt.acName,
+              overwritePrompt.file,
+              overwritePrompt.fileName,
+              'skip'
+            )
           }
           onCancel={cancelOverwritePrompt}
         />
