@@ -104,6 +104,8 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
     type: 'success' | 'error';
     /** Rows the file carried that could not be used, newest upload only. */
     rowErrors?: Array<{ row: number; participant: string; competency: string; error: string }>;
+    /** Things the admin should know about scores that did save. */
+    warnings?: string[];
   } | null>(null);
   const [downloadingTemplate, setDownloadingTemplate] = useState<string | null>(null);
   const prePostFileRef = React.useRef<HTMLInputElement>(null);
@@ -437,11 +439,19 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
       });
 
       const data = await response.json();
-      if (!response.ok || !data.success) {
+      // A file where every row failed comes back as an error but still lists
+      // the rows, which are what the admin needs to fix it.
+      if ((!response.ok || !data.success) && !data.data?.rowErrors?.length) {
         throw new Error(data.message || 'Upload failed');
       }
 
-      const { savedCount = 0, valuesRead = 0, measuresUploaded = [], rowErrors = [] } = data.data || {};
+      const {
+        savedCount = 0,
+        valuesRead = 0,
+        measuresUploaded = [],
+        rowErrors = [],
+        warnings = [],
+      } = data.data || {};
       const columns = measuresUploaded.length > 0 ? ` (${measuresUploaded.join(', ')})` : '';
       setPrePostUploadStatus({
         acId: assessmentCenterId,
@@ -450,11 +460,12 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
             ? `Saved ${valuesRead} score${valuesRead === 1 ? '' : 's'} for ${savedCount} participant${
                 savedCount === 1 ? '' : 's'
               }${columns}.${rowErrors.length > 0 ? ` ${rowErrors.length} row${rowErrors.length === 1 ? '' : 's'} could not be used:` : ''}`
-            : 'No scores were read from that file.',
+            : `No scores were saved.${rowErrors.length > 0 ? ' Fix these rows and upload again:' : ''}`,
         // Rows that failed are the point of the message, so a file that saved
         // nothing reads as a problem rather than a success.
         type: valuesRead > 0 ? 'success' : 'error',
         rowErrors,
+        warnings,
       });
     } catch (err) {
       setPrePostUploadStatus({
@@ -979,6 +990,11 @@ const ParticipantReports: React.FC<ParticipantReportsProps> = ({ token }) => {
                                 )}
                               </ul>
                             )}
+                            {prePostUploadStatus.warnings?.map((warning) => (
+                              <p key={warning} className="mt-1">
+                                {warning}
+                              </p>
+                            ))}
                           </div>
                         )}
                               </div>
