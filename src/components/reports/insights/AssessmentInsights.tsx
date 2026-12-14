@@ -16,10 +16,12 @@ import type { CompetencyTrace, PrePostSource, TraceParticipantEntry } from './co
 import {
   assessorCompetencyAverage,
   buildProgressPoints,
+  centreTypeFrom,
+  sourcesSummary,
   mean,
   parseCompetencyName,
 } from '../participantOverview/scoring';
-import type { AssessorRecord, OverviewCompetency, ProgressPoint } from '../participantOverview/types';
+import type { AssessorRecord, CentreType, OverviewCompetency, ProgressPoint } from '../participantOverview/types';
 
 export interface AssessmentInsightsProps {
   token: string | null;
@@ -52,6 +54,10 @@ interface ParticipantRollup {
   scored: boolean;
   lastActivityAt: string | null;
   points: ProgressPoint[];
+  /** The centre's type, as the server named it (BREAK-57). */
+  centreType?: CentreType | null;
+  /** Scores where the pre/post sheet and the app disagree and nobody has chosen. */
+  openConflicts: number;
   /** competencyId -> where this participant's figures came from. */
   trace: Record<string, TraceParticipantEntry>;
 }
@@ -99,6 +105,7 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
 
   const [competencies, setCompetencies] = useState<OverviewCompetency[]>([]);
   const [rollups, setRollups] = useState<ParticipantRollup[]>([]);
+  const [centreType, setCentreType] = useState<CentreType | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   const [reportYear, setReportYear] = useState<number | null>(null);
@@ -212,6 +219,11 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
         };
       });
       setCompetencies(overviewCompetencies);
+      const postActivityIds = new Set(
+        ((centerJson?.data?.activities as RawRecord[]) || [])
+          .filter((activity) => activity.phase === 'POST')
+          .map((activity) => activity.activityId as string)
+      );
 
       // Pass 1 — who is actually assigned to this centre, and how far have they got.
       const assignmentResults = await mapWithConcurrency(pool, 5, async (participant) => {
@@ -297,28 +309,54 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
           readinessRows.map((row) => [row.competencyId as string, row])
         );
         const prePostSource: PrePostSource = prePostJson?.data?.dataSource ?? null;
+        const type = centreTypeFrom(prePostJson?.data);
+        const points = buildProgressPoints(
+          overviewCompetencies,
+          prePostJson?.data?.competencies || [],
+          readinessRows,
+          type
+        );
 
         const trace: Record<string, TraceParticipantEntry> = {};
         overviewCompetencies.forEach((competency) => {
           const readinessRow = readinessById.get(competency.id) || {};
-          const assessors = scores.map((score) => ({
-            assessorName: score.assessor?.name || 'Unknown assessor',
-            status: (score.status as string) || 'NOT_STARTED',
-            submittedAt: (score.submittedAt as string) || null,
-            score: assessorCompetencyAverage(
-              score as unknown as AssessorRecord,
-              entry.activityIds,
-              competency
-            ),
-          }));
+          const assessors = scores.map((score) => {
+            const averageOver = (ids: string[]) =>
+              assessorCompetencyAverage(score as unknown as AssessorRecord, ids, competency);
+            return {
+              assessorName: score.assessor?.name || 'Unknown assessor',
+              status: (score.status as string) || 'NOT_STARTED',
+              submittedAt: (score.submittedAt as string) || null,
+              ...(type === 'DEVELOPMENT'
+                ? {
+                    preScore: averageOver(entry.activityIds.filter((id) => !postActivityIds.has(id))),
+                    score: averageOver(entry.activityIds.filter((id) => postActivityIds.has(id))),
+                  }
+                : { score: averageOver(entry.activityIds) }),
+            };
+          });
 
-          trace[competency.id] = {
-            participantName: entry.participant.name,
-            application: scoreOrNull(readinessRow.applicationAverage),
-            readiness: scoreOrNull(readinessRow.readiness),
-            prePostSource,
-            assessors,
-          };
+          // With a centre type, the trace shows the same chosen figures as the
+          // table; where there is a comparison it shows Pre → Post.
+          const point = points[overviewCompetencies.indexOf(competency)];
+          trace[competency.id] = type && point
+            ? {
+                participantName: entry.participant.name,
+                application: point.postApplication,
+                readiness: point.postReadiness,
+                ...(type !== 'ASSESSMENT'
+                  ? { preApplication: point.preApplication, preReadiness: point.preReadiness }
+                  : {}),
+                prePostSource,
+                assessors,
+              }
+            : {
+                participantName: entry.participant.name,
+                application: scoreOrNull(readinessRow.applicationAverage),
+                readiness: scoreOrNull(readinessRow.readiness),
+                prePostSource,
+                assessors,
+              };
         });
 
         return {
@@ -328,16 +366,15 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
           scored:
             entry.activityIds.length > 0 && scoredActivityIds.size >= entry.activityIds.length,
           lastActivityAt: entry.lastActivityAt,
-          points: buildProgressPoints(
-            overviewCompetencies,
-            prePostJson?.data?.competencies || [],
-            readinessRows
-          ),
+          points,
+          centreType: type,
+          openConflicts: (prePostJson?.data?.openConflicts as number) || 0,
           trace,
         };
       });
 
       setRollups(rolled);
+      setCentreType(rolled.find((entry) => entry.centreType)?.centreType ?? null);
 
       const now = new Date();
       setReportYear(now.getFullYear());
@@ -374,13 +411,30 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
     });
   }, [rollups, periodFilter]);
 
+  // A participant whose pre/post figures failed to load has no centre type and
+  // would fall back to all-activity averages; once the centre's type is known,
+  // they are left out of the averages rather than mixed in.
+  const unloaded = useMemo(
+    () => (centreType ? visibleRollups.filter((entry) => !entry.centreType) : []),
+    [visibleRollups, centreType]
+  );
+  const averagedRollups = useMemo(
+    () => (unloaded.length > 0 ? visibleRollups.filter((entry) => entry.centreType) : visibleRollups),
+    [visibleRollups, unloaded]
+  );
+
+  const undecided = useMemo(
+    () => visibleRollups.filter((entry) => entry.openConflicts > 0),
+    [visibleRollups]
+  );
+
   // ---- Aggregates ----
   const { chartPoints, tableRows } = useMemo(() => {
     const points: ProgressPoint[] = [];
     const rows: CompetencyChangeRow[] = [];
 
     competencies.forEach((competency, index) => {
-      const perParticipant = visibleRollups
+      const perParticipant = averagedRollups
         .map((entry) => entry.points[index])
         .filter((point): point is ProgressPoint => Boolean(point));
 
@@ -407,17 +461,23 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
 
       const trace: CompetencyTrace = {
         competencyId: competency.id,
-        participants: visibleRollups
+        participants: averagedRollups
           .map((entry) => entry.trace?.[competency.id])
           .filter((entry): entry is TraceParticipantEntry => Boolean(entry)),
       };
 
       points.push(averaged);
-      rows.push({ ...averaged, n: contributing, trace });
+      rows.push({
+        ...averaged,
+        n: contributing,
+        trace,
+        readinessFrom: sourcesSummary(perParticipant, ['preReadiness', 'postReadiness']) || undefined,
+        applicationFrom: sourcesSummary(perParticipant, ['preApplication', 'postApplication']) || undefined,
+      });
     });
 
     return { chartPoints: points, tableRows: rows };
-  }, [competencies, visibleRollups]);
+  }, [competencies, averagedRollups]);
 
   const completedCount = visibleRollups.filter((entry) => entry.completed).length;
   const scoredCount = visibleRollups.filter((entry) => entry.scored).length;
@@ -557,6 +617,22 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
         </div>
       )}
 
+      {unloaded.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Pre/post scores could not be loaded for{' '}
+          {unloaded.map((entry) => entry.participant.name).join(', ')}, so{' '}
+          {unloaded.length === 1 ? 'they are' : 'they are all'} left out of the averages below. Reload to try again.
+        </div>
+      )}
+
+      {undecided.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status">
+          The pre/post sheet and the app disagree on some scores for{' '}
+          {undecided.map((entry) => `${entry.participant.name} (${entry.openConflicts})`).join(', ')}. Open their
+          Overview under Participant Reports to see which, then upload the sheet again to choose.
+        </div>
+      )}
+
       <p className="flex items-center gap-2 text-sm text-gray-600">
         Showing data for <span className="font-bold text-black">{visibleRollups.length}</span>{' '}
         participants
@@ -572,9 +648,13 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
         onToggleAwaiting={() => setAwaitingOpen((prev) => !prev)}
       />
 
-      <ReadinessApplicationCharts points={chartPoints} />
+      <ReadinessApplicationCharts
+        points={chartPoints}
+        centreType={centreType}
+        sourcePoints={visibleRollups.flatMap((entry) => entry.points)}
+      />
 
-      <CompetencyChangeTable rows={tableRows} />
+      <CompetencyChangeTable rows={tableRows} centreType={centreType} />
 
       <p className="border-t border-gray-200 pt-5 text-sm text-gray-400">
         {generatedAt ? `Data as of ${generatedAt} · ` : ''}

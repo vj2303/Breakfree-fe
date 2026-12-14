@@ -8,15 +8,20 @@ import { API_BASE_URL_WITH_API } from '@/lib/apiConfig';
 import AssessmentCompletionTable from './AssessmentCompletionTable';
 import AssessmentProgressCharts from './AssessmentProgressCharts';
 import ParticipantSummaryCard from './ParticipantSummaryCard';
+import ScoreDecisions from './ScoreDecisions';
 import ScoringDetailsPanel from './ScoringDetailsPanel';
 import {
   buildProgressPoints,
+  centreTypeFrom,
   formatDateRange,
   parseCompetencyName,
   readableActivityType,
 } from './scoring';
 import type {
   AssessorRecord,
+  CentreType,
+  ChosenScore,
+  OpenConflict,
   CompletionRow,
   OverviewActivity,
   OverviewAssessmentCenter,
@@ -74,6 +79,9 @@ export default function ParticipantOverview({
   const [assessors, setAssessors] = useState<AssessorRecord[]>([]);
   const [descriptors, setDescriptors] = useState<Record<string, unknown> | null>(null);
   const [progressPoints, setProgressPoints] = useState<ProgressPoint[]>([]);
+  const [centreType, setCentreType] = useState<CentreType | null>(null);
+  const [conflicts, setConflicts] = useState<OpenConflict[]>([]);
+  const [choices, setChoices] = useState<ChosenScore[]>([]);
   const [exportingExcel, setExportingExcel] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -195,6 +203,10 @@ export default function ParticipantOverview({
           activityType:
             (detail?.interactiveActivityType as string) || activity.activityType || '',
           competencyIds: competencyIdsByActivity.get(activityId) || [],
+          phase:
+            centerJson?.data?.centreType === 'DEVELOPMENT'
+              ? activity.phase === 'POST' ? 'POST' : 'PRE'
+              : null,
         });
       });
       setActivities(overviewActivities);
@@ -274,11 +286,16 @@ export default function ParticipantOverview({
       ]);
       const prePostJson = prePostRes.ok ? await prePostRes.json() : null;
       const readinessJson = readinessRes.ok ? await readinessRes.json() : null;
+      const type = centreTypeFrom(prePostJson?.data);
+      setCentreType(type);
+      setConflicts(prePostJson?.data?.conflicts ?? []);
+      setChoices(prePostJson?.data?.choices ?? []);
       setProgressPoints(
         buildProgressPoints(
           overviewCompetencies,
           prePostJson?.data?.competencies || [],
-          readinessJson?.data?.competencies || []
+          readinessJson?.data?.competencies || [],
+          type
         )
       );
     } catch (err) {
@@ -388,7 +405,8 @@ export default function ParticipantOverview({
       ) : (
         <>
           <AssessmentCompletionTable rows={completionRows} />
-          <AssessmentProgressCharts competencies={competencies} points={progressPoints} />
+          <AssessmentProgressCharts competencies={competencies} points={progressPoints} centreType={centreType} />
+          <ScoreDecisions competencies={competencies} conflicts={conflicts} choices={choices} />
           <ScoringDetailsPanel
             activities={activities}
             competencies={competencies}

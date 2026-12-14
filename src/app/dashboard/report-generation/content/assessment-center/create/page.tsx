@@ -11,11 +11,12 @@ import ReportConfigurationStep from "../steps/ReportConfigurationStep";
 import ParticipantAssessorManagementStep from "../steps/ParticipantAssessorManagementStep";
 import { AssessmentFormContext, useAssessmentForm } from "./context";
 import type { FormData } from "./context";
-import type { Activity } from "./context";
+import type { Activity, CentreType } from "./context";
 import { useAuth } from "../../../../../../context/AuthContext";
 import { useSearchParams, useRouter } from "next/navigation";
 import { API_BASE_URL_WITH_API } from "../../../../../../lib/apiConfig";
 import { PLACEHOLDER_KEY, descriptorKeyForActivity, normalizeDescriptorKeys } from '@/lib/descriptorKeys';
+import { exercisesInBothPhases } from '@/lib/centreActivities';
 
 const stepTitles = [
   "Select Content",
@@ -55,6 +56,7 @@ const createEmptyFormData = (): FormData => ({
   reportTemplateType: '',
   stage: 'STANDALONE',
   comparesToAssessmentCenterId: null,
+  centreType: 'ASSESSMENT',
   activities: [],
   assignments: [],
   document: null,
@@ -258,6 +260,7 @@ const AssessmentFormProvider: React.FC<{ children: React.ReactNode; editId?: str
                   activityContent: activityId,
                   displayName: displayName,
                   displayInstructions: displayInstructions,
+                  ...(activity.phase === 'POST' || activity.phase === 'PRE' ? { phase: activity.phase } : {}),
                 };
                 return mappedActivity;
               });
@@ -354,6 +357,8 @@ const AssessmentFormProvider: React.FC<{ children: React.ReactNode; editId?: str
                 reportTemplateType: data.reportTemplateType || '',
                 stage: data.stage || 'STANDALONE',
                 comparesToAssessmentCenterId: data.comparesToAssessmentCenterId || null,
+                centreType: (data.centreType === 'DEVELOPMENT' ? 'DEVELOPMENT' : 'ASSESSMENT') as CentreType,
+                savedCentreType: (data.centreType === 'DEVELOPMENT' ? 'DEVELOPMENT' : 'ASSESSMENT') as CentreType,
                 activities: mappedActivities,
                 assignments: mappedAssignments,
                 document: null,
@@ -635,7 +640,12 @@ const CreateAssessmentCenterContent = ({ editId }: { editId?: string }) => {
         displayOrder: number;
         displayName: string;
         displayInstructions: string;
+        phase: 'PRE' | 'POST' | null;
       }> = [];
+      // Development centres tag each activity Pre or Post (untagged is Pre);
+      // an assessment centre has no halves.
+      const phaseFor = (activity: Activity): 'PRE' | 'POST' | null =>
+        formData.centreType === 'DEVELOPMENT' ? (activity.phase === 'POST' ? 'POST' : 'PRE') : null;
 
       const hasValidMatrix = matrix.length === competencyIds.length &&
         matrix.length > 0 &&
@@ -656,6 +666,7 @@ const CreateAssessmentCenterContent = ({ editId }: { editId?: string }) => {
                 displayOrder: displayOrder++,
                 displayName: activity.displayName || '',
                 displayInstructions: activity.displayInstructions || '',
+                phase: phaseFor(activity),
               });
             }
           }
@@ -673,6 +684,7 @@ const CreateAssessmentCenterContent = ({ editId }: { editId?: string }) => {
             displayOrder: index + 1,
             displayName: activity.displayName || '',
             displayInstructions: activity.displayInstructions || '',
+            phase: phaseFor(activity),
           });
         });
       }
@@ -714,6 +726,7 @@ const CreateAssessmentCenterContent = ({ editId }: { editId?: string }) => {
       form.append('reportTemplateType', payload.reportTemplateType);
       form.append('stage', payload.stage);
       form.append('comparesToAssessmentCenterId', payload.comparesToAssessmentCenterId);
+      form.append('centreType', formData.centreType || 'ASSESSMENT');
       form.append('activities', JSON.stringify(payload.activities));
       form.append('assignments', JSON.stringify(payload.assignments));
       form.append('descriptors', JSON.stringify(payload.descriptors)); // Include descriptors
@@ -802,6 +815,11 @@ const CreateAssessmentCenterContent = ({ editId }: { editId?: string }) => {
   const handleSave = () => {
     console.log('🎯 ========== HANDLESAVE FUNCTION CALLED ==========');
     console.log('🔥 [Assessment Center] ========== SAVE BUTTON CLICKED ==========');
+    // The activity step explains which activity clashes; stay there until it is fixed.
+    if (hasPhaseClash(formData)) {
+      setCurrentStep(0);
+      return;
+    }
     try {
       // Dispatch custom event to notify all step components to save their state
       window.dispatchEvent(new CustomEvent('step-save', {
@@ -1034,6 +1052,11 @@ function migrateDescriptorsFormat(descriptors: any, activities: Activity[]): any
   }
   
   return {};
+}
+
+/** A development centre cannot run one exercise as both Pre and Post (BREAK-57). */
+function hasPhaseClash(data: FormData): boolean {
+  return data.centreType === 'DEVELOPMENT' && exercisesInBothPhases(data.activities || []).size > 0;
 }
 
 // Helper to build API payload preview matching the POST endpoint structure (uses matrix toggles)

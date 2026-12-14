@@ -12,12 +12,14 @@ import {
   YAxis,
 } from 'recharts';
 
-import { formatScore } from './scoring';
-import type { OverviewCompetency, ProgressPoint } from './types';
+import { formatScore, sourcesSummary } from './scoring';
+import type { CentreType, OverviewCompetency, ProgressMeasure, ProgressPoint } from './types';
 
 export interface AssessmentProgressChartsProps {
   competencies: OverviewCompetency[];
   points: ProgressPoint[];
+  /** BREAK-57. Absent for an older server: the three Pre/Post panels, as before. */
+  centreType?: CentreType | null;
 }
 
 const READINESS_COLOR = '#7c3aed';
@@ -48,15 +50,19 @@ function ProgressChart({
   points,
   domain,
   signed,
+  sourceMeasures,
 }: {
-  index: number;
+  index?: number;
   title: string;
   subtitle: string;
   series: SeriesConfig[];
   points: ProgressPoint[];
   domain: [number | 'auto', number | 'auto'];
   signed?: boolean;
+  /** The measures whose sources are named under the chart. */
+  sourceMeasures?: ProgressMeasure[];
 }) {
+  const sources = sourceMeasures ? sourcesSummary(points, sourceMeasures) : '';
   const format = (value: unknown) => {
     if (typeof value !== 'number' || Number.isNaN(value)) return '';
     const text = formatScore(value);
@@ -71,7 +77,7 @@ function ProgressChart({
   return (
     <div className="min-w-0">
       <h4 className="text-sm font-bold text-black">
-        {index}. {title}
+        {index ? `${index}. ` : ''}{title}
       </h4>
       <p className="text-xs text-gray-500">{subtitle}</p>
 
@@ -140,6 +146,7 @@ function ProgressChart({
           </ResponsiveContainer>
         )}
       </div>
+      {sources && <p className="mt-2 text-xs text-gray-500">From: {sources}</p>}
     </div>
   );
 }
@@ -147,7 +154,20 @@ function ProgressChart({
 export default function AssessmentProgressCharts({
   competencies,
   points,
+  centreType,
 }: AssessmentProgressChartsProps) {
+  const readinessSeries = (key: keyof ProgressPoint): SeriesConfig => ({
+    key,
+    name: 'Readiness',
+    color: READINESS_COLOR,
+    labelPosition: 'top',
+  });
+  const applicationSeries = (key: keyof ProgressPoint): SeriesConfig => ({
+    key,
+    name: 'Application',
+    color: APPLICATION_COLOR,
+    labelPosition: 'bottom',
+  });
   // Recorded scores only. A stage with nothing recorded shows the empty
   // state, so the chart can never disagree with the figures beside it.
   return (
@@ -169,72 +189,51 @@ export default function AssessmentProgressCharts({
         </div>
       )}
 
-      <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">
-        <ProgressChart
-          index={1}
-          title="Pre-assessment"
-          subtitle="Readiness vs application"
-          points={points}
-          domain={[0, 5]}
-          series={[
-            {
-              key: 'preReadiness',
-              name: 'Readiness',
-              color: READINESS_COLOR,
-              labelPosition: 'top',
-            },
-            {
-              key: 'preApplication',
-              name: 'Application',
-              color: APPLICATION_COLOR,
-              labelPosition: 'bottom',
-            },
-          ]}
-        />
-        <ProgressChart
-          index={2}
-          title="Post-assessment"
-          subtitle="Readiness vs application"
-          points={points}
-          domain={[0, 5]}
-          series={[
-            {
-              key: 'postReadiness',
-              name: 'Readiness',
-              color: READINESS_COLOR,
-              labelPosition: 'top',
-            },
-            {
-              key: 'postApplication',
-              name: 'Application',
-              color: APPLICATION_COLOR,
-              labelPosition: 'bottom',
-            },
-          ]}
-        />
-        <ProgressChart
-          index={3}
-          title="Improvement (post – pre)"
-          subtitle="Change in scores"
-          points={points}
-          domain={['auto', 'auto']}
-          signed
-          series={[
-            {
-              key: 'readinessDelta',
-              name: 'Readiness Δ',
-              color: READINESS_COLOR,
-              labelPosition: 'bottom',
-            },
-            {
-              key: 'applicationDelta',
-              name: 'Application Δ',
-              color: APPLICATION_COLOR,
-              labelPosition: 'top',
-            },
-          ]}
-        />
-      </div>
+      {centreType === 'ASSESSMENT' ? (
+        <div className="mt-6 max-w-2xl">
+          <ProgressChart
+            title="Assessment scores"
+            subtitle="Readiness vs application. An assessment centre scores each competency once."
+            points={points}
+            domain={[0, 5]}
+            series={[readinessSeries('postReadiness'), applicationSeries('postApplication')]}
+            sourceMeasures={['postReadiness', 'postApplication']}
+          />
+        </div>
+      ) : (
+        <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">
+          <ProgressChart
+            index={1}
+            title="Pre-assessment"
+            subtitle="Before training · readiness vs application"
+            points={points}
+            domain={[0, 5]}
+            series={[readinessSeries('preReadiness'), applicationSeries('preApplication')]}
+            sourceMeasures={['preReadiness', 'preApplication']}
+          />
+          <ProgressChart
+            index={2}
+            title="Post-assessment"
+            subtitle="After training · readiness vs application"
+            points={points}
+            domain={[0, 5]}
+            series={[readinessSeries('postReadiness'), applicationSeries('postApplication')]}
+            sourceMeasures={['postReadiness', 'postApplication']}
+          />
+          <ProgressChart
+            index={3}
+            title="Improvement (post – pre)"
+            subtitle="Change in scores"
+            points={points}
+            domain={['auto', 'auto']}
+            signed
+            series={[
+              { key: 'readinessDelta', name: 'Readiness Δ', color: READINESS_COLOR, labelPosition: 'bottom' },
+              { key: 'applicationDelta', name: 'Application Δ', color: APPLICATION_COLOR, labelPosition: 'top' },
+            ]}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -21,6 +21,15 @@ import type { AssessorRecord, OverviewActivity, OverviewCompetency } from './typ
 
 export const OVERALL_TAB = '__overall__';
 
+/** The "overall" tabs: one, or one for each half of a development centre. */
+const overallTabs = (activities: OverviewActivity[]) =>
+  activities.some((activity) => activity.phase)
+    ? ([
+        { id: `${OVERALL_TAB}PRE`, label: 'Pre competency average', phase: 'PRE' },
+        { id: `${OVERALL_TAB}POST`, label: 'Post competency average', phase: 'POST' },
+      ] as const)
+    : ([{ id: OVERALL_TAB, label: 'Overall competency average', phase: null }] as const);
+
 export interface ScoringDetailsPanelProps {
   activities: OverviewActivity[];
   competencies: OverviewCompetency[];
@@ -49,13 +58,21 @@ export default function ScoringDetailsPanel({
   const [moderatorScores, setModeratorScores] = useState<Record<string, string>>({});
   const [openComments, setOpenComments] = useState<string | null>(null);
 
-  const isOverall = activeTab === OVERALL_TAB;
+  const overall = useMemo(() => overallTabs(activities), [activities]);
+  const overallTab = overall.find((tab) => tab.id === activeTab) ?? null;
+  const isOverall = overallTab !== null;
+  const overallPhase = overallTab?.phase ?? null;
   const activeActivity = activities.find((a) => a.activityId === activeTab) ?? null;
 
-  /** Activities in scope for the current tab — one, or all of them on the overall tab. */
+  /** Activities in scope for the current tab: one, or on an overall tab all of them (or all of one half). */
   const activitiesInScope = useMemo(
-    () => (isOverall ? activities : activeActivity ? [activeActivity] : []),
-    [isOverall, activities, activeActivity]
+    () =>
+      isOverall
+        ? activities.filter((activity) => !overallPhase || activity.phase === overallPhase)
+        : activeActivity
+          ? [activeActivity]
+          : [],
+    [isOverall, overallPhase, activities, activeActivity]
   );
 
   const scopedActivityIds = useMemo(
@@ -260,7 +277,7 @@ export default function ScoringDetailsPanel({
 
   const tabs = [
     ...activities.map((activity) => ({ id: activity.activityId, label: activity.name })),
-    { id: OVERALL_TAB, label: 'Overall competency average' },
+    ...overall.map(({ id, label }) => ({ id, label })),
   ];
 
   return (

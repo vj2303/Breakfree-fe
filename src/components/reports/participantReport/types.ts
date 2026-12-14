@@ -133,7 +133,12 @@ export interface AppendixCompetency {
 
 export interface ReportView {
   structure: ReportStructureFlags | null;
-  meta: { assessmentDate: string | null; reportDate: string };
+  meta: {
+    assessmentDate: string | null;
+    reportDate: string;
+    /** Which half of a development centre the report covers (BREAK-57). */
+    phase?: 'PRE' | 'POST' | null;
+  };
   exercises: ExerciseView[];
   competencies: CompetencyView[];
   keyStrengths: HighlightCard[];
