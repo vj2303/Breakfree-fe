@@ -56,6 +56,8 @@ interface ParticipantRollup {
   points: ProgressPoint[];
   /** The centre's type, as the server named it (BREAK-57). */
   centreType?: CentreType | null;
+  /** Scores where the pre/post sheet and the app disagree and nobody has chosen. */
+  openConflicts: number;
   /** competencyId -> where this participant's figures came from. */
   trace: Record<string, TraceParticipantEntry>;
 }
@@ -217,6 +219,11 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
         };
       });
       setCompetencies(overviewCompetencies);
+      const postActivityIds = new Set(
+        ((centerJson?.data?.activities as RawRecord[]) || [])
+          .filter((activity) => activity.phase === 'POST')
+          .map((activity) => activity.activityId as string)
+      );
 
       // Pass 1 — who is actually assigned to this centre, and how far have they got.
       const assignmentResults = await mapWithConcurrency(pool, 5, async (participant) => {
@@ -313,26 +320,31 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
         const trace: Record<string, TraceParticipantEntry> = {};
         overviewCompetencies.forEach((competency) => {
           const readinessRow = readinessById.get(competency.id) || {};
-          const assessors = scores.map((score) => ({
-            assessorName: score.assessor?.name || 'Unknown assessor',
-            status: (score.status as string) || 'NOT_STARTED',
-            submittedAt: (score.submittedAt as string) || null,
-            score: assessorCompetencyAverage(
-              score as unknown as AssessorRecord,
-              entry.activityIds,
-              competency
-            ),
-          }));
+          const assessors = scores.map((score) => {
+            const averageOver = (ids: string[]) =>
+              assessorCompetencyAverage(score as unknown as AssessorRecord, ids, competency);
+            return {
+              assessorName: score.assessor?.name || 'Unknown assessor',
+              status: (score.status as string) || 'NOT_STARTED',
+              submittedAt: (score.submittedAt as string) || null,
+              ...(type === 'DEVELOPMENT'
+                ? {
+                    preScore: averageOver(entry.activityIds.filter((id) => !postActivityIds.has(id))),
+                    score: averageOver(entry.activityIds.filter((id) => postActivityIds.has(id))),
+                  }
+                : { score: averageOver(entry.activityIds) }),
+            };
+          });
 
           // With a centre type, the trace shows the same chosen figures as the
-          // table; a development centre shows Pre → Post.
+          // table; where there is a comparison it shows Pre → Post.
           const point = points[overviewCompetencies.indexOf(competency)];
           trace[competency.id] = type && point
             ? {
                 participantName: entry.participant.name,
                 application: point.postApplication,
                 readiness: point.postReadiness,
-                ...(type === 'DEVELOPMENT'
+                ...(type !== 'ASSESSMENT'
                   ? { preApplication: point.preApplication, preReadiness: point.preReadiness }
                   : {}),
                 prePostSource,
@@ -356,6 +368,7 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
           lastActivityAt: entry.lastActivityAt,
           points,
           centreType: type,
+          openConflicts: (prePostJson?.data?.openConflicts as number) || 0,
           trace,
         };
       });
@@ -408,6 +421,11 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
   const averagedRollups = useMemo(
     () => (unloaded.length > 0 ? visibleRollups.filter((entry) => entry.centreType) : visibleRollups),
     [visibleRollups, unloaded]
+  );
+
+  const undecided = useMemo(
+    () => visibleRollups.filter((entry) => entry.openConflicts > 0),
+    [visibleRollups]
   );
 
   // ---- Aggregates ----
@@ -604,6 +622,14 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
           Pre/post scores could not be loaded for{' '}
           {unloaded.map((entry) => entry.participant.name).join(', ')}, so{' '}
           {unloaded.length === 1 ? 'they are' : 'they are all'} left out of the averages below. Reload to try again.
+        </div>
+      )}
+
+      {undecided.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950" role="status">
+          The pre/post sheet and the app disagree on some scores for{' '}
+          {undecided.map((entry) => `${entry.participant.name} (${entry.openConflicts})`).join(', ')}. Open their
+          Overview under Participant Reports to see which, then upload the sheet again to choose.
         </div>
       )}
 

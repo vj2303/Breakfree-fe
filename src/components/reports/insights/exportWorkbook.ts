@@ -15,6 +15,7 @@
  */
 
 import type { CompetencyChangeRow } from './CompetencyChangeTable';
+import { hasMarked } from './competencyTrace';
 import type { TraceParticipantEntry } from './competencyTrace';
 import type { OverviewCompetency, ProgressPoint } from '../participantOverview/types';
 
@@ -143,7 +144,7 @@ export async function exportInsightsWorkbook(input: ExportInput): Promise<void> 
     const assessors = Array.from(
       new Set(
         (row.trace?.participants ?? []).flatMap((entry) =>
-          entry.assessors.filter((a) => a.score !== null).map((a) => a.assessorName)
+          entry.assessors.filter(hasMarked).map((a) => a.assessorName)
         )
       )
     ).sort();
@@ -167,6 +168,9 @@ export async function exportInsightsWorkbook(input: ExportInput): Promise<void> 
   // they go down the rows rather than across the columns — a fixed
   // "Assessor 1..n" block would misalign the moment one competency is marked
   // by a different panel.
+  const hasHalves = rollups.some((entry) =>
+    Object.values(entry.trace).some((t) => t.assessors.some((a) => a.preScore !== undefined))
+  );
   const perParticipant = addSheet('Participant scores', [
     { header: 'Participant', key: 'participant', width: 24 },
     { header: 'Email', key: 'email', width: 28 },
@@ -181,7 +185,13 @@ export async function exportInsightsWorkbook(input: ExportInput): Promise<void> 
     { header: 'Post application', key: 'postApplication', width: 16 },
     { header: 'Application difference', key: 'applicationDelta', width: 22 },
     { header: 'Assessor', key: 'assessor', width: 24 },
-    { header: 'Assessor score', key: 'assessorScore', width: 15 },
+    // Development centres: an assessor's Pre and Post averages, never one mix.
+    ...(hasHalves
+      ? [
+          { header: 'Assessor score (Pre)', key: 'assessorPreScore', width: 20 },
+          { header: 'Assessor score (Post)', key: 'assessorScore', width: 20 },
+        ]
+      : [{ header: 'Assessor score', key: 'assessorScore', width: 15 }]),
     { header: 'Assessor status', key: 'assessorStatus', width: 16 },
     { header: 'Assessor submitted', key: 'assessorSubmitted', width: 20 },
   ]);
@@ -207,7 +217,7 @@ export async function exportInsightsWorkbook(input: ExportInput): Promise<void> 
         applicationDelta: score(point.applicationDelta),
       };
 
-      const scoringAssessors = (trace?.assessors ?? []).filter((a) => a.score !== null);
+      const scoringAssessors = (trace?.assessors ?? []).filter(hasMarked);
 
       if (scoringAssessors.length === 0) {
         // Still emit the participant's competency figures, so a competency
@@ -222,6 +232,7 @@ export async function exportInsightsWorkbook(input: ExportInput): Promise<void> 
           ...base,
           assessor: assessor.assessorName,
           assessorScore: score(assessor.score),
+          ...(hasHalves ? { assessorPreScore: score(assessor.preScore) } : {}),
           assessorStatus: assessor.status,
           assessorSubmitted: submitted,
         });

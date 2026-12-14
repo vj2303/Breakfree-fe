@@ -48,6 +48,8 @@ export interface OverviewActivity {
   description: string;
   activityType: string;
   competencyIds: string[];
+  /** Development centres: the half it runs in. Null where the centre has no halves. */
+  phase?: 'PRE' | 'POST' | null;
 }
 
 export interface AssessorRecord {
@@ -87,8 +89,38 @@ export type ProgressMeasure = 'preReadiness' | 'preApplication' | 'postReadiness
 /** The origin of one score: the assessors' marking, the readiness upload, or the pre/post sheet. */
 export type ScoreSource = 'assessor' | 'readiness-upload' | 'uploaded';
 
-/** BREAK-57: one score per competency, or Pre and Post in the same centre. */
-export type CentreType = 'ASSESSMENT' | 'DEVELOPMENT';
+/**
+ * How a centre's scores are laid out (BREAK-57): one score per competency, Pre
+ * and Post in the same centre, or (LINKED) an older Post centre still compared
+ * with the separate Pre centre it was linked to.
+ */
+export type CentreType = 'ASSESSMENT' | 'DEVELOPMENT' | 'LINKED';
+
+/** A score where the pre/post sheet and the app disagree and nobody has chosen. */
+export interface OpenConflict {
+  competencyId: string;
+  competencyName: string;
+  /** "Pre - Application", "Readiness", … */
+  column: string;
+  uploaded: number;
+  app: number;
+  appSource: ScoreSource;
+  /** The figure the screens show meanwhile. */
+  shown: number;
+}
+
+/** A score an admin chose between the sheet and the app. */
+export interface ChosenScore {
+  competencyId: string;
+  competencyName: string;
+  column: string;
+  use: 'uploaded' | 'app';
+  uploaded: number;
+  app: number;
+  appSource: ScoreSource;
+  byName: string | null;
+  at?: string;
+}
 
 export const SCORE_SOURCE_LABEL: Record<ScoreSource, string> = {
   assessor: 'Assessor scores',

@@ -18,6 +18,7 @@ import {
   assessorCompetencyComments,
   competencyMax,
   getScoreDescriptions,
+  mean,
   parseScoreKeyLevel,
   roundToDisplay,
   shortSubCompetency,
@@ -90,7 +91,14 @@ export async function exportParticipantWorkbook(input: ParticipantExportInput): 
     return sheet;
   };
 
-  const activityIds = activities.map((activity) => activity.activityId);
+  // A development centre's Pre and Post marks are two results, so each half
+  // gets its own columns instead of one average across both.
+  const halves = activities.some((activity) => activity.phase)
+    ? [
+        { key: 'Pre', suffix: ' (Pre)', activities: activities.filter((a) => a.phase === 'PRE') },
+        { key: 'Post', suffix: ' (Post)', activities: activities.filter((a) => a.phase === 'POST') },
+      ]
+    : [{ key: '', suffix: '', activities }];
   const pointByCode = new Map(progressPoints.map((point) => [point.code, point]));
 
   // ── 1. Summary ───────────────────────────────────────────────────
@@ -139,12 +147,14 @@ export async function exportParticipantWorkbook(input: ParticipantExportInput): 
     { header: 'Code', key: 'code', width: 10 },
     { header: 'Competency', key: 'competency', width: 36 },
     { header: 'Max score', key: 'max', width: 11 },
-    ...assessors.map((assessor, index) => ({
-      header: assessor.name || `Assessor ${index + 1}`,
-      key: `assessor${index}`,
-      width: 18,
-    })),
-    { header: 'Final score', key: 'final', width: 12 },
+    ...halves.flatMap((half) => [
+      ...assessors.map((assessor, index) => ({
+        header: `${assessor.name || `Assessor ${index + 1}`}${half.suffix}`,
+        key: `assessor${index}${half.key}`,
+        width: 18,
+      })),
+      { header: `${half.key ? 'Assessor average' : 'Final score'}${half.suffix}`, key: `final${half.key}`, width: 22 },
+    ]),
     { header: 'Pre readiness', key: 'preReadiness', width: 14 },
     { header: 'Post readiness', key: 'postReadiness', width: 14 },
     { header: 'Readiness difference', key: 'readinessDelta', width: 20 },
@@ -154,26 +164,21 @@ export async function exportParticipantWorkbook(input: ParticipantExportInput): 
   ]);
 
   competencies.forEach((competency) => {
-    const assessingActivityIds = activities
-      .filter((activity) => activity.competencyIds.includes(competency.id))
-      .map((activity) => activity.activityId);
-    const scoped = assessingActivityIds.length > 0 ? assessingActivityIds : activityIds;
-
-    const maxes = scoped
+    // The activities that assess this competency, or all of them where the
+    // centre's configuration names none.
+    const idsIn = (list: OverviewActivity[]) => {
+      const assessing = list.filter((activity) => activity.competencyIds.includes(competency.id));
+      return (assessing.length > 0 ? assessing : list).map((activity) => activity.activityId);
+    };
+    const maxes = idsIn(activities)
       .map((activityId) => competencyMax(descriptors, activityId, competency))
       .filter((value) => value > 0);
-
-    const perAssessor = assessors.map((assessor) =>
-      assessorCompetencyAverage(assessor, scoped, competency)
-    );
-    const present = perAssessor.filter((value): value is number => value !== null);
     const point = pointByCode.get(competency.code);
 
     const row: Record<string, unknown> = {
       code: competency.code,
       competency: competency.label,
       max: maxes.length > 0 ? score(maxes.reduce((a, b) => a + b, 0) / maxes.length) : null,
-      final: present.length > 0 ? score(present.reduce((a, b) => a + b, 0) / present.length) : null,
       preReadiness: score(point?.preReadiness),
       postReadiness: score(point?.postReadiness),
       readinessDelta: score(point?.readinessDelta),
@@ -181,8 +186,13 @@ export async function exportParticipantWorkbook(input: ParticipantExportInput): 
       postApplication: score(point?.postApplication),
       applicationDelta: score(point?.applicationDelta),
     };
-    perAssessor.forEach((value, index) => {
-      row[`assessor${index}`] = score(value);
+    halves.forEach((half) => {
+      const ids = idsIn(half.activities);
+      const perAssessor = assessors.map((assessor) => assessorCompetencyAverage(assessor, ids, competency));
+      perAssessor.forEach((value, index) => {
+        row[`assessor${index}${half.key}`] = score(value);
+      });
+      row[`final${half.key}`] = score(mean(perAssessor));
     });
 
     scoreSheet.addRow(row);

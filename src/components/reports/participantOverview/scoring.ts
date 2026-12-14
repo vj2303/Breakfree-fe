@@ -344,10 +344,11 @@ export function buildProgressPoints(
   });
 }
 
-/** The centre type the pre-post-assessment answer names, or null for an older server. */
+/** How to lay the scores out, from what the pre-post-assessment answer says, or null for an older server. */
 export function centreTypeFrom(prePostData: unknown): CentreType | null {
-  const value = (prePostData as { centreType?: unknown } | null)?.centreType;
-  return value === 'DEVELOPMENT' || value === 'ASSESSMENT' ? value : null;
+  const data = prePostData as { centreType?: unknown; comparison?: unknown } | null;
+  if (data?.centreType === 'ASSESSMENT') return data.comparison === true ? 'LINKED' : 'ASSESSMENT';
+  return data?.centreType === 'DEVELOPMENT' ? 'DEVELOPMENT' : null;
 }
 
 /** "Assessor scores · Pre/post sheet": the distinct sources behind one measure across points. */

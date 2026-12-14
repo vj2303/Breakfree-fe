@@ -4,6 +4,7 @@ import { useAssessmentForm } from '../create/context';
 import type { ActivityPhase, CentreType } from '../create/context';
 import BarsImportPanel from '../BarsImportPanel';
 import { useAuth } from '@/context/AuthContext';
+import { appendCopiedColumn, exercisesInBothPhases, removeColumn } from '@/lib/centreActivities';
 import { API_BASE_URL_WITH_API } from '../../../../../../lib/apiConfig';
 import {
   ACTIVITY_CATEGORIES,
@@ -296,7 +297,7 @@ const SelectContentStep: React.FC = () => {
       // The copy is the last column of the competency grid: tick the same
       // competencies as the original.
       if (Array.isArray(formData.matrix) && formData.matrix.length > 0) {
-        updateFormData('matrix', formData.matrix.map(row => [...row, Boolean(row[idx])]));
+        updateFormData('matrix', appendCopiedColumn(formData.matrix, activities.length, idx));
       }
       const rubric = formData.descriptors?.[source.activityContent];
       if (rubric) {
@@ -313,7 +314,15 @@ const SelectContentStep: React.FC = () => {
     const newActivities = (formData.activities || []).filter((_, i) => i !== idx);
     console.log('[SelectContentStep] Removing activity at index:', idx);
     updateFormData('activities', newActivities);
-  }, [formData.activities, updateFormData]);
+    if (Array.isArray(formData.matrix) && formData.matrix.length > 0) {
+      updateFormData('matrix', removeColumn(formData.matrix, idx));
+    }
+  }, [formData.activities, formData.matrix, updateFormData]);
+
+  const inBothPhases = useMemo(
+    () => (isDevelopment ? exercisesInBothPhases(formData.activities || []) : new Set<string>()),
+    [isDevelopment, formData.activities]
+  );
 
   return (
     <div>
@@ -593,6 +602,12 @@ const SelectContentStep: React.FC = () => {
                   </button>
                 )}
               </div>
+            )}
+            {activity.activityContent && inBothPhases.has(activity.activityContent) && (
+              <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
+                This exercise is tagged both Pre and Post, so both would share one set of scores. Remove the Post one,
+                then use Duplicate as Post on the other.
+              </p>
             )}
           </div>
         ))}

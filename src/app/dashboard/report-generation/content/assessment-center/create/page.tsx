@@ -16,6 +16,7 @@ import { useAuth } from "../../../../../../context/AuthContext";
 import { useSearchParams, useRouter } from "next/navigation";
 import { API_BASE_URL_WITH_API } from "../../../../../../lib/apiConfig";
 import { PLACEHOLDER_KEY, descriptorKeyForActivity, normalizeDescriptorKeys } from '@/lib/descriptorKeys';
+import { exercisesInBothPhases } from '@/lib/centreActivities';
 
 const stepTitles = [
   "Select Content",
@@ -814,6 +815,11 @@ const CreateAssessmentCenterContent = ({ editId }: { editId?: string }) => {
   const handleSave = () => {
     console.log('🎯 ========== HANDLESAVE FUNCTION CALLED ==========');
     console.log('🔥 [Assessment Center] ========== SAVE BUTTON CLICKED ==========');
+    // The activity step explains which activity clashes; stay there until it is fixed.
+    if (hasPhaseClash(formData)) {
+      setCurrentStep(0);
+      return;
+    }
     try {
       // Dispatch custom event to notify all step components to save their state
       window.dispatchEvent(new CustomEvent('step-save', {
@@ -1046,6 +1052,11 @@ function migrateDescriptorsFormat(descriptors: any, activities: Activity[]): any
   }
   
   return {};
+}
+
+/** A development centre cannot run one exercise as both Pre and Post (BREAK-57). */
+function hasPhaseClash(data: FormData): boolean {
+  return data.centreType === 'DEVELOPMENT' && exercisesInBothPhases(data.activities || []).size > 0;
 }
 
 // Helper to build API payload preview matching the POST endpoint structure (uses matrix toggles)

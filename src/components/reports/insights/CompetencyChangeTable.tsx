@@ -114,6 +114,11 @@ function TracePanel({ row, centreType }: { row: CompetencyChangeRow; centreType?
             source: 'Development centre',
             detail: 'Pre from activities tagged Pre, Post from activities tagged Post, or the chosen uploaded value',
           }
+        : centreType === 'LINKED'
+          ? {
+              source: 'Linked Pre centre',
+              detail: 'Pre from the centre this one was linked to, Post from this centre',
+            }
         : summary.uploadedPrePost > 0
           ? {
               source: 'Pre/post score upload',
@@ -200,7 +205,7 @@ function TracePanel({ row, centreType }: { row: CompetencyChangeRow; centreType?
                     )}
                   </td>
                   <td className="py-2 text-center text-xs tabular-nums text-gray-900">
-                    {formatScore(assessor.score)}
+                    {prePostText(assessor.preScore, assessor.score)}
                   </td>
                   <td className="py-2 text-center text-xs tabular-nums text-gray-900">
                     {index === 0 ? prePostText(entry.preApplication, entry.application) : ''}
