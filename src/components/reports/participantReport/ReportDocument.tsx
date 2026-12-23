@@ -103,6 +103,9 @@ function Cover({
     ['Assessment centre', centreName],
     ['Assessment date', view.meta.assessmentDate],
     ['Report date', view.meta.reportDate],
+    ...(view.meta.phase
+      ? [['Covers', view.meta.phase === 'POST' ? 'Post-assessment' : 'Pre-assessment'] as [string, string]]
+      : []),
   ];
 
   return (
