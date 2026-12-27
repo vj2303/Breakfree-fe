@@ -41,6 +41,32 @@ export function normalizeStoredToLevel(stored: number, numLevels: number): numbe
 }
 
 /**
+ * One activity's saved scores, ready to show and to save again.
+ *
+ * A saved number comes back exactly as stored. Where it is 0 or missing but a
+ * rubric level was picked, the level gives the number: reopening a draft used
+ * to reset the numbers to 0 and leave the levels behind. With no level there
+ * is nothing to go on, so the row stays unscored.
+ */
+export function restoreActivityScores(
+  saved: ScoresByCompetency | null | undefined,
+  selectedKeys: SelectedKeysByCompetency | null | undefined
+): ScoresByCompetency {
+  const out: ScoresByCompetency = {};
+  Object.entries(saved ?? {}).forEach(([competencyId, scores]) => {
+    out[competencyId] = { ...scores };
+  });
+  Object.entries(selectedKeys ?? {}).forEach(([competencyId, keys]) => {
+    Object.entries(keys ?? {}).forEach(([subComp, key]) => {
+      if (out[competencyId]?.[subComp] > 0) return;
+      const level = parseScoreKeyLevel(key);
+      if (level > 0) out[competencyId] = { ...out[competencyId], [subComp]: level };
+    });
+  });
+  return out;
+}
+
+/**
  * Mean of the sub-competencies the assessor actually scored.
  *
  * Only sub-competencies with a real score (value > 0) are counted, and the

@@ -20,6 +20,7 @@ import {
   mergeActivitySubCompCommentsFromApi,
   mergeAssignmentSubCompCommentsFromApi,
   normalizeStoredToLevel,
+  restoreActivityScores,
   sumScoreTotals,
   toPercent,
 } from './lib/rubric';
@@ -103,7 +104,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   // After a refresh the login is still being looked up when this page first renders.
   const signInPending = profileLoading && (!assessorId || !token);
   const [participantDetails, setParticipantDetails] = useState<ParticipantDetails | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [participantLoading, setLoading] = useState(true);
   /** The participant could not be loaded: there is nothing to show, so this replaces the page. */
   const [loadError, setLoadError] = useState<string | null>(null);
   /** An action failed. Shown on the page, which keeps the assessor's unsaved work. */
@@ -143,6 +144,10 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   const [activityCompetencyMap, setActivityCompetencyMap] = useState<
     Record<string, Array<{ id: string; competencyName: string; subCompetencyNames: string[] }>>
   >({});
+  /** True once the centres' rubrics have been fetched, or could not be. */
+  const [centreDetailsLoaded, setCentreDetailsLoaded] = useState(false);
+  const loading =
+    participantLoading || (!!participantDetails?.data?.assignments && !centreDetailsLoaded);
   const [competencyAverages, setCompetencyAverages] = useState<Record<string, Record<string, number>>>({}); // assignmentId -> competencyId -> average
   const [activitySelectedScoreKeys, setActivitySelectedScoreKeys] = useState<Record<string, Record<string, Record<string, string>>>>({}); // activityId -> competencyId -> subCompetency -> scoreKey
   const [assignmentSelectedScoreKeys, setAssignmentSelectedScoreKeys] = useState<Record<string, Record<string, Record<string, string>>>>({}); // assignmentId -> competencyId -> subCompetency -> scoreKey
@@ -309,6 +314,8 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         setActivityCompetencyMap(activityCompetencyAccumulator);
       } catch (err) {
         console.error('Error fetching descriptors:', err);
+      } finally {
+        setCentreDetailsLoaded(true);
       }
     };
     
@@ -502,12 +509,19 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedActivityId, participantId, token]);
 
-  // Initialize competency scores when participant details are loaded
+  // Fill in what was saved, once, when the participant and their centres have loaded.
+  // The page shows its spinner until then, so this never replaces the assessor's own entries.
   useEffect(() => {
-    if (participantDetails?.data.assignments) {
+    if (participantDetails?.data.assignments && centreDetailsLoaded) {
       const initialScores: Record<string, Record<string, Record<string, number>>> = {};
       const initialActivityScores: Record<string, Record<string, Record<string, number>>> = {};
+      const initialSelectedKeys: Record<string, Record<string, Record<string, string>>> = {};
       const initialStatus: Record<string, 'DRAFT' | 'SUBMITTED' | 'FINALIZED'> = {};
+      // The centre in the address, or the first one.
+      const targetAssignment =
+        participantDetails.data.assignments.find(
+          a => a.assessmentCenter.id === assessmentCenterId
+        ) ?? participantDetails.data.assignments[0];
       
       // Initialize scores for each assignment
       const initialActivityComments: Record<string, string> = {};
@@ -643,76 +657,45 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         });
       });
 
-        // Initialize per-activity competency scores
-        // Some activities can have multiple competencies; initialize them all.
+        // Restore what was saved for each activity, with 0 for rows not scored yet.
         assignment.activities.forEach(activity => {
-          if (!initialActivityScores[activity.activityId]) {
-            initialActivityScores[activity.activityId] = {};
-          }
-          const assignedCompetencies = getCompetenciesForActivity(
-            activity.activityId,
+          const { activityId } = activity;
+          // The same activity can be in two centres. The centre being scored wins.
+          if (initialActivityScores[activityId] && assignment !== targetAssignment) return;
+
+          const restored = restoreActivityScores(
+            assessorScore?.activityCompetencyScores?.[activityId],
+            assessorScore?.activitySelectedScoreKeys?.[activityId]
+          );
+          getCompetenciesForActivity(
+            activityId,
             activity.competency,
             assignment.competencies
-          );
-
-          assignedCompetencies.forEach((assignedCompetency) => {
-            if (!initialActivityScores[activity.activityId][assignedCompetency.id]) {
-              initialActivityScores[activity.activityId][assignedCompetency.id] = {};
-            }
-
-            assignedCompetency.subCompetencyNames.forEach(subComp => {
-              const d = getScoreDescriptions(activity.activityId, assignedCompetency.id, subComp);
-              const keys = getSortedScoreKeysFromDescriptions(d);
-              const existing = initialActivityScores[activity.activityId][assignedCompetency.id][subComp];
-
-              if (keys.length > 0) {
-                if (existing === undefined || existing === null) {
-                  initialActivityScores[activity.activityId][assignedCompetency.id][subComp] = 0;
-                } else if (existing === 5.0) {
-                  initialActivityScores[activity.activityId][assignedCompetency.id][subComp] = 0;
-                } else {
-                  initialActivityScores[activity.activityId][assignedCompetency.id][subComp] = normalizeStoredToLevel(
-                    existing,
-                    keys.length
-                  );
-                }
-              } else if (!initialActivityScores[activity.activityId][assignedCompetency.id][subComp]) {
-                // No rubric descriptors => numeric scoring fallback should default to 0.
-                initialActivityScores[activity.activityId][assignedCompetency.id][subComp] = 0;
-              }
-            });
+          ).forEach(({ id, subCompetencyNames }) => {
+            const unscored = Object.fromEntries(subCompetencyNames.map(subComp => [subComp, 0]));
+            restored[id] = { ...unscored, ...restored[id] };
           });
+          initialActivityScores[activityId] = restored;
+          initialSelectedKeys[activityId] = assessorScore?.activitySelectedScoreKeys?.[activityId] || {};
         });
       });
 
       setCompetencyScores(initialScores);
       setActivityCompetencyScores(initialActivityScores);
+      setActivitySelectedScoreKeys(prev => ({ ...prev, ...initialSelectedKeys }));
       setActivityComments(initialActivityComments);
       setActivitySubCompComments(initialActivitySubComp);
       setAssignmentSubCompComments(initialAssignmentSubComp);
       setScoreStatus(initialStatus);
       
-      // Set assignment based on assessmentCenterId from URL, or first assignment
-      if (participantDetails.data.assignments.length > 0) {
-        let targetAssignment = participantDetails.data.assignments[0];
-        
-        // If assessmentCenterId is provided, find matching assignment
-        if (assessmentCenterId) {
-          const matchingAssignment = participantDetails.data.assignments.find(
-            a => a.assessmentCenter.id === assessmentCenterId
-          );
-          if (matchingAssignment) {
-            targetAssignment = matchingAssignment;
-          }
-        }
-        
+      if (targetAssignment) {
         setSelectedAssignmentId(targetAssignment.assignmentId);
         if (targetAssignment.activities.length > 0) {
           setSelectedActivityId(targetAssignment.activities[0].activityId);
         }
       }
     }
-  }, [participantDetails, assessmentCenterId, descriptors]);
+  }, [participantDetails, assessmentCenterId, centreDetailsLoaded]);
 
   const updateCompetencyScore = (assignmentId: string, competencyId: string, subCompetency: string, score: number) => {
     setCompetencyScores(prev => ({
@@ -1024,12 +1007,21 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       });
       console.log('Final competencyAverages object:', competencyAverages);
 
+      // This centre's activities only. Another centre's scores would count in this
+      // centre's report. Anything else already in this record goes back unchanged.
+      const scoresToSave = {
+        ...(assignment.assessorScore as AssessorScore | null)?.activityCompetencyScores,
+        ...Object.fromEntries(
+          assignment.activities.map(a => [a.activityId, activityCompetencyScores[a.activityId] || {}])
+        ),
+      };
+
       const payload = {
         participantId: participantDetails.data.participant.id,
         assessorId: assessorId,
         assessmentCenterId: assignment.assessmentCenter.id,
         competencyScores: competencyScores[assignmentId] || {},
-        activityCompetencyScores: activityCompetencyScores, // Include per-activity scores
+        activityCompetencyScores: scoresToSave, // Include per-activity scores
         activityComments: activityComments, // Include per-activity comments
         activitySubCompetencyComments: activitySubCompComments,
         assignmentSubCompetencyComments: assignmentSubCompComments[assignmentId] || {},
