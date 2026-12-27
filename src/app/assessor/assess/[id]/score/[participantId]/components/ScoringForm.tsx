@@ -238,7 +238,9 @@ export default function ScoringForm({
                   )}
                   {!suggestion.quoteVerified && (
                     <p className="mt-2 text-xs font-medium text-amber-700">
-                      Couldn&apos;t find this quote in the submission — check it before accepting.
+                      {suggestion.evidenceQuote
+                        ? "Couldn't find this quote in the submission — check it before accepting."
+                        : 'No supporting quote was given — check the submission before accepting.'}
                     </p>
                   )}
                   <p className="mt-2 text-xs text-gray-500">
