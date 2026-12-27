@@ -5,7 +5,6 @@ import { Loader2, ArrowLeft } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { downloadParticipantReportPdf } from '@/lib/reports/participantReportPdf';
-import { toPlayableUrl } from '@/lib/mediaUrl';
 import { aiScoringApi, type AiSuggestion } from '@/lib/aiScoringApi';
 
 import {
@@ -37,14 +36,12 @@ import type { Observation, ObservationsByActivity } from './lib/observations';
 import type {
   AssessorScore,
   ActivityWithSubmissions,
-  EvaluationResponse,
   ParticipantDetails,
   ReportDescriptorState,
   ReportDescriptorsByCompetency,
   ScoreLifecycleStatus,
   SubmissionRecord,
 } from './lib/types';
-import EvaluationResults from './components/EvaluationResults';
 import EvidencePanel from './components/EvidencePanel';
 import FinalSummaryModal from './components/FinalSummaryModal';
 import type { FinalSummaryRow } from './components/FinalSummaryModal';
@@ -120,8 +117,6 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   /** An action failed. Shown on the page, which keeps the assessor's unsaved work. */
   const [error, setError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [isEvaluating, setIsEvaluating] = useState(false);
-  const [evaluationData, setEvaluationData] = useState<EvaluationResponse | null>(null);
   // Removed unused averageScore state
   const [comments, setComments] = useState<Record<string, string>>({}); // assignmentId -> comments
   const [activityComments, setActivityComments] = useState<Record<string, string>>({}); // activityId -> comments
@@ -1243,89 +1238,6 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     }
   };
 
-  const evaluateInterview = async () => {
-    setIsEvaluating(true);
-    setError(null);
-    
-    try {
-      // Create a FormData object to send the video file
-      const formData = new FormData();
-      
-      // Get the first video submission from activities
-      const videoActivity = participantDetails?.data.assignments[0]?.activities.find(
-        a => Boolean(a.submission) && (a.submission as { submissionType?: string })?.submissionType === 'VIDEO'
-      );
-      
-      if (!videoActivity || !videoActivity.submission) {
-        throw new Error('No video submission found for evaluation');
-      }
-      
-      const submission = videoActivity.submission as { fileUrl?: string; fileName?: string };
-      
-      if (!submission.fileUrl) {
-        throw new Error('Video file URL not available');
-      }
-      
-      console.log('Fetching video file for evaluation from:', submission.fileUrl);
-      
-      // Fetch the video file from the submission URL
-      const response = await fetch(toPlayableUrl(submission.fileUrl));
-      
-      if (!response.ok) {
-        throw new Error(`Failed to fetch video file: ${response.status} ${response.statusText}`);
-      }
-      
-      const videoBlob = await response.blob();
-      console.log('Video blob size:', videoBlob.size, 'bytes');
-      console.log('Video blob type:', videoBlob.type);
-      
-      // Create a proper File object with the correct name and type
-      const videoFile = new File([videoBlob], submission.fileName || 'video.mp4', { 
-        type: videoBlob.type || 'video/mp4',
-        lastModified: Date.now()
-      });
-      
-      console.log('Created video file:', videoFile.name, videoFile.size, 'bytes');
-      
-      // Append the video file to FormData
-      formData.append('video', videoFile);
-      
-      console.log('FormData entries:');
-      for (const pair of formData.entries()) {
-        console.log(pair[0], pair[1]);
-      }
-
-      console.log('Making API call for evaluation...');
-      
-      // Use environment variable for API URL or default to localhost
-      const evaluationApiUrl = process.env.NEXT_PUBLIC_EVALUATION_API_URL || 'http://127.0.0.1:5001/evaluate-interview';
-      
-      // Make the API call with proper headers
-      const apiResponse = await fetch(evaluationApiUrl, {
-        method: 'POST',
-        body: formData,
-        // Don't set Content-Type header - let the browser set it with boundary for FormData
-      });
-
-      console.log('API Response status:', apiResponse.status);
-
-      if (!apiResponse.ok) {
-        const errorText = await apiResponse.text();
-        throw new Error(`API call failed: ${apiResponse.status} ${apiResponse.statusText} - ${errorText}`);
-      }
-
-      const result: EvaluationResponse = await apiResponse.json();
-      console.log('API Response:', result);
-      setEvaluationData(result);
-      
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred while evaluating the interview');
-      console.error('Error evaluating interview:', err);
-    } finally {
-      setIsEvaluating(false);
-    }
-  };
-
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
@@ -1882,18 +1794,10 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
                       observationSummary={observationSummary}
                       onViewFinalSummary={() => setSummaryOpen(true)}
                       isGenerating={isGenerating}
-                      isEvaluating={isEvaluating}
                       onGenerateReport={generateReport}
-                      onEvaluate={evaluateInterview}
                     />
                   </div>
                 </div>
-
-                {evaluationData && (
-                  <div className="scrollbar-thin max-h-[40vh] flex-shrink-0 overflow-y-auto border-t border-gray-200 bg-gray-50 px-4 pb-4">
-                    <EvaluationResults data={evaluationData} />
-                  </div>
-                )}
 
                 <FinalSummaryModal
                   open={summaryOpen}

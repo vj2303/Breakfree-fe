@@ -22,9 +22,7 @@ export interface ProgressSidebarProps {
   observationSummary: ObservationSummary;
   onViewFinalSummary: () => void;
   isGenerating: boolean;
-  isEvaluating: boolean;
   onGenerateReport: () => void;
-  onEvaluate: () => void;
 }
 
 const RADIUS = 42;
@@ -85,12 +83,8 @@ export default function ProgressSidebar({
   observationSummary,
   onViewFinalSummary,
   isGenerating,
-  isEvaluating,
   onGenerateReport,
-  onEvaluate,
 }: ProgressSidebarProps) {
-  const busy = isGenerating || isEvaluating;
-
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
       <div className="flex items-baseline justify-between border-b border-gray-200 px-4 py-3">
@@ -154,7 +148,7 @@ export default function ProgressSidebar({
           <button
             type="button"
             onClick={onGenerateReport}
-            disabled={busy}
+            disabled={isGenerating}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-2 py-1.5 text-[11px] font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           >
             {isGenerating ? (
@@ -164,21 +158,6 @@ export default function ProgressSidebar({
               </>
             ) : (
               'Generate report'
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={onEvaluate}
-            disabled={busy}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-2 py-1.5 text-[11px] font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-          >
-            {isEvaluating ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Evaluating…
-              </>
-            ) : (
-              'Evaluate'
             )}
           </button>
         </div>

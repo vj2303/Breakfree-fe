@@ -83,23 +83,6 @@ export interface ParticipantDetails {
   };
 }
 
-export interface Evaluation {
-  metric: string;
-  reasoning: string;
-  score: string;
-}
-
-export interface EvaluationResponse {
-  evaluations: Evaluation[];
-  filename: string;
-  overall_score: string;
-  success: boolean;
-  summary: {
-    average_score: string;
-    total_metrics: number;
-  };
-}
-
 /** The wording for one sub-competency in the report. */
 export interface ReportDescriptorState {
   text: string;
