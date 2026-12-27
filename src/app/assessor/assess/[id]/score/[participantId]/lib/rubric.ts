@@ -41,29 +41,57 @@ export function normalizeStoredToLevel(stored: number, numLevels: number): numbe
 }
 
 /**
- * One activity's saved scores, ready to show and to save again.
+ * One activity's saved scores and levels, ready to show and to save again.
  *
  * A saved number comes back exactly as stored. Where it is 0 or missing but a
  * rubric level was picked, the level gives the number: reopening a draft used
  * to reset the numbers to 0 and leave the levels behind. With no level there
  * is nothing to go on, so the row stays unscored.
+ *
+ * The same fault could also store another centre's levels here. So where the
+ * number is lost and another centre has the same level for the row, neither is
+ * restored, and the assessor scores it again. `otherCentres` holds this
+ * activity's levels in each other centre that uses it.
  */
-export function restoreActivityScores(
+export function restoreActivity(
   saved: ScoresByCompetency | null | undefined,
-  selectedKeys: SelectedKeysByCompetency | null | undefined
-): ScoresByCompetency {
-  const out: ScoresByCompetency = {};
-  Object.entries(saved ?? {}).forEach(([competencyId, scores]) => {
-    out[competencyId] = { ...scores };
+  savedKeys: SelectedKeysByCompetency | null | undefined,
+  otherCentres: Array<SelectedKeysByCompetency | null | undefined>
+): { scores: ScoresByCompetency; selectedKeys: SelectedKeysByCompetency } {
+  const scores: ScoresByCompetency = {};
+  const selectedKeys: SelectedKeysByCompetency = {};
+  Object.entries(saved ?? {}).forEach(([competencyId, bySub]) => {
+    scores[competencyId] = { ...bySub };
   });
-  Object.entries(selectedKeys ?? {}).forEach(([competencyId, keys]) => {
-    Object.entries(keys ?? {}).forEach(([subComp, key]) => {
-      if (out[competencyId]?.[subComp] > 0) return;
-      const level = parseScoreKeyLevel(key);
-      if (level > 0) out[competencyId] = { ...out[competencyId], [subComp]: level };
+  Object.entries(savedKeys ?? {}).forEach(([competencyId, bySub]) => {
+    selectedKeys[competencyId] = {};
+    Object.entries(bySub ?? {}).forEach(([subComp, key]) => {
+      if (typeof key !== 'string') return;
+      if (!(scores[competencyId]?.[subComp] > 0)) {
+        if (otherCentres.some(other => other?.[competencyId]?.[subComp] === key)) return;
+        const level = parseScoreKeyLevel(key);
+        if (level > 0) scores[competencyId] = { ...scores[competencyId], [subComp]: level };
+      }
+      selectedKeys[competencyId][subComp] = key;
     });
   });
-  return out;
+  return { scores, selectedKeys };
+}
+
+/**
+ * What to save in one centre's record: its own activities as they are on the
+ * page, and anything else already in the record unchanged. Another centre's
+ * activities stay out, because they would count in this centre's report.
+ */
+export function withCentreActivities<T extends object>(
+  saved: Record<string, T> | null | undefined,
+  current: Record<string, T>,
+  activityIds: string[]
+): Record<string, T> {
+  return {
+    ...Object.fromEntries(Object.entries(saved ?? {}).filter(([, value]) => value)),
+    ...Object.fromEntries(activityIds.map(id => [id, current[id] ?? ({} as T)])),
+  };
 }
 
 /**

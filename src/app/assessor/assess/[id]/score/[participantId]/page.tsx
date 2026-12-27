@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Loader2, ArrowLeft } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -20,9 +20,10 @@ import {
   mergeActivitySubCompCommentsFromApi,
   mergeAssignmentSubCompCommentsFromApi,
   normalizeStoredToLevel,
-  restoreActivityScores,
+  restoreActivity,
   sumScoreTotals,
   toPercent,
+  withCentreActivities,
 } from './lib/rubric';
 import {
   createObservationId,
@@ -53,6 +54,12 @@ import type { RailActivity } from './components/ActivityRail';
 import ScoringTopBar from './components/ScoringTopBar';
 import type { TopBarActivity } from './components/ScoringTopBar';
 
+
+/** One centre's scores and selected levels, both by activity. */
+interface CentreScores {
+  scores: Record<string, Record<string, Record<string, number>>>;
+  selectedKeys: Record<string, Record<string, Record<string, string>>>;
+}
 
 interface ParticipantScoringProps {
   params: Promise<{ id: string; participantId: string }>;
@@ -144,6 +151,11 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   const [activityCompetencyMap, setActivityCompetencyMap] = useState<
     Record<string, Array<{ id: string; competencyName: string; subCompetencyNames: string[] }>>
   >({});
+  /**
+   * Scores and levels of the centres not on screen, by assignment. The page holds
+   * one set per activity, and the same activity can be in two centres.
+   */
+  const centreScores = useRef<Record<string, CentreScores>>({});
   /** True once the centres' rubrics have been fetched, or could not be. */
   const [centreDetailsLoaded, setCentreDetailsLoaded] = useState(false);
   const loading =
@@ -619,13 +631,6 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
             });
             setActivityStatuses(prev => ({ ...prev, ...legacy }));
           }
-          // Load activity selected score keys if available
-          if (assessorScore.activitySelectedScoreKeys) {
-            setActivitySelectedScoreKeys(prev => ({
-              ...prev,
-              ...assessorScore.activitySelectedScoreKeys
-            }));
-          }
           // Load assignment selected score keys if available
           if (assessorScore.assignmentSelectedScoreKeys) {
             setAssignmentSelectedScoreKeys(prev => ({
@@ -658,31 +663,37 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       });
 
         // Restore what was saved for each activity, with 0 for rows not scored yet.
-        assignment.activities.forEach(activity => {
-          const { activityId } = activity;
-          // The same activity can be in two centres. The centre being scored wins.
-          if (initialActivityScores[activityId] && assignment !== targetAssignment) return;
-
-          const restored = restoreActivityScores(
+        const centre: CentreScores = { scores: {}, selectedKeys: {} };
+        assignment.activities.forEach(({ activityId, competency }) => {
+          const { scores, selectedKeys } = restoreActivity(
             assessorScore?.activityCompetencyScores?.[activityId],
-            assessorScore?.activitySelectedScoreKeys?.[activityId]
+            assessorScore?.activitySelectedScoreKeys?.[activityId],
+            participantDetails.data.assignments
+              .filter(a => a !== assignment && a.activities.some(x => x.activityId === activityId))
+              .map(a => (a.assessorScore as AssessorScore | null)?.activitySelectedScoreKeys?.[activityId])
           );
-          getCompetenciesForActivity(
-            activityId,
-            activity.competency,
-            assignment.competencies
-          ).forEach(({ id, subCompetencyNames }) => {
-            const unscored = Object.fromEntries(subCompetencyNames.map(subComp => [subComp, 0]));
-            restored[id] = { ...unscored, ...restored[id] };
-          });
-          initialActivityScores[activityId] = restored;
-          initialSelectedKeys[activityId] = assessorScore?.activitySelectedScoreKeys?.[activityId] || {};
+          getCompetenciesForActivity(activityId, competency, assignment.competencies).forEach(
+            ({ id, subCompetencyNames }) => {
+              const unscored = Object.fromEntries(subCompetencyNames.map(subComp => [subComp, 0]));
+              scores[id] = { ...unscored, ...scores[id] };
+            }
+          );
+          centre.scores[activityId] = scores;
+          centre.selectedKeys[activityId] = selectedKeys;
         });
+        centreScores.current[assignmentId] = centre;
+        Object.assign(initialActivityScores, centre.scores);
+        Object.assign(initialSelectedKeys, centre.selectedKeys);
       });
+
+      // The same activity can be in two centres. The centre being scored wins.
+      const target = targetAssignment && centreScores.current[targetAssignment.assignmentId];
+      Object.assign(initialActivityScores, target?.scores);
+      Object.assign(initialSelectedKeys, target?.selectedKeys);
 
       setCompetencyScores(initialScores);
       setActivityCompetencyScores(initialActivityScores);
-      setActivitySelectedScoreKeys(prev => ({ ...prev, ...initialSelectedKeys }));
+      setActivitySelectedScoreKeys(initialSelectedKeys);
       setActivityComments(initialActivityComments);
       setActivitySubCompComments(initialActivitySubComp);
       setAssignmentSubCompComments(initialAssignmentSubComp);
@@ -696,6 +707,27 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       }
     }
   }, [participantDetails, assessmentCenterId, centreDetailsLoaded]);
+
+  /** Shows another centre, setting aside this one's scores, saved or not, for when it is shown again. */
+  const selectCentre = (assignment: ParticipantDetails['data']['assignments'][number]) => {
+    const current = participantDetails?.data.assignments.find(
+      a => a.assignmentId === selectedAssignmentId
+    );
+    if (current) {
+      const ids = current.activities.map(a => a.activityId);
+      centreScores.current[current.assignmentId] = {
+        scores: withCentreActivities(null, activityCompetencyScores, ids),
+        selectedKeys: withCentreActivities(null, activitySelectedScoreKeys, ids),
+      };
+    }
+    const next = centreScores.current[assignment.assignmentId];
+    setActivityCompetencyScores(prev => ({ ...prev, ...next?.scores }));
+    setActivitySelectedScoreKeys(prev => ({ ...prev, ...next?.selectedKeys }));
+    setSelectedAssignmentId(assignment.assignmentId);
+    if (assignment.activities.length > 0) {
+      setSelectedActivityId(assignment.activities[0].activityId);
+    }
+  };
 
   const updateCompetencyScore = (assignmentId: string, competencyId: string, subCompetency: string, score: number) => {
     setCompetencyScores(prev => ({
@@ -1007,21 +1039,19 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       });
       console.log('Final competencyAverages object:', competencyAverages);
 
-      // This centre's activities only. Another centre's scores would count in this
-      // centre's report. Anything else already in this record goes back unchanged.
-      const scoresToSave = {
-        ...(assignment.assessorScore as AssessorScore | null)?.activityCompetencyScores,
-        ...Object.fromEntries(
-          assignment.activities.map(a => [a.activityId, activityCompetencyScores[a.activityId] || {}])
-        ),
-      };
+      const savedRecord = assignment.assessorScore as AssessorScore | null;
+      const centreActivityIds = assignment.activities.map(a => a.activityId);
 
       const payload = {
         participantId: participantDetails.data.participant.id,
         assessorId: assessorId,
         assessmentCenterId: assignment.assessmentCenter.id,
         competencyScores: competencyScores[assignmentId] || {},
-        activityCompetencyScores: scoresToSave, // Include per-activity scores
+        activityCompetencyScores: withCentreActivities(
+          savedRecord?.activityCompetencyScores,
+          activityCompetencyScores,
+          centreActivityIds
+        ),
         activityComments: activityComments, // Include per-activity comments
         activitySubCompetencyComments: activitySubCompComments,
         assignmentSubCompetencyComments: assignmentSubCompComments[assignmentId] || {},
@@ -1038,7 +1068,11 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
           status === 'SUBMITTED' && submittingActivity
             ? { [submittingActivity.activityId]: 'SUBMITTED' as const }
             : undefined,
-        activitySelectedScoreKeys: activitySelectedScoreKeys, // Include selected tick marks for activities
+        activitySelectedScoreKeys: withCentreActivities(
+          savedRecord?.activitySelectedScoreKeys,
+          activitySelectedScoreKeys,
+          centreActivityIds
+        ),
         assignmentSelectedScoreKeys: assignmentSelectedScoreKeys[assignmentId] || {}, // Include selected tick marks for assignment
         editReason: editMode ? editReason : undefined, // Include edit reason if in edit mode
         status: status
@@ -1313,12 +1347,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
               {participantDetails.data.assignments.map((assignment) => (
                 <button
                   key={assignment.assignmentId}
-                  onClick={() => {
-                    setSelectedAssignmentId(assignment.assignmentId);
-                    if (assignment.activities.length > 0) {
-                      setSelectedActivityId(assignment.activities[0].activityId);
-                    }
-                  }}
+                  onClick={() => selectCentre(assignment)}
                   className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
                     selectedAssignmentId === assignment.assignmentId
                       ? 'bg-black text-white'
