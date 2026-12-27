@@ -3,6 +3,7 @@
 import React, { useState, useEffect, Suspense } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Loader2, Eye, EyeOff } from 'lucide-react'
+import { loginPathFor, parseLoginRole } from '@/lib/loginRoles'
 import { showError, showSuccess } from '@/utils/toast'
 
 function ResetPasswordContent() {
@@ -52,8 +53,7 @@ function ResetPasswordContent() {
       } else {
         showSuccess('Password reset successfully. You can now log in with your new password.')
         setTimeout(() => {
-          // Default back to admin login; users can navigate as needed
-          router.push('/login')
+          router.push(loginPathFor(parseLoginRole(searchParams.get('role'))))
         }, 1500)
       }
     } catch (err) {

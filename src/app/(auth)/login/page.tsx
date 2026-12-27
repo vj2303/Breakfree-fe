@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { showError, showSuccess } from '@/utils/toast'
+import { forgotPasswordPathFor } from '@/lib/loginRoles'
 
 export default function Login() {
   const router = useRouter()
@@ -83,7 +84,7 @@ export default function Login() {
 
 
   const handleForgotPassword = () => {
-    router.push('/forgot-password')
+    router.push(forgotPasswordPathFor('admin'))
   }
 
   // useEffect(() => {
