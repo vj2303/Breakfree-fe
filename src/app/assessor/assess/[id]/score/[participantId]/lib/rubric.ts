@@ -48,15 +48,14 @@ export function normalizeStoredToLevel(stored: number, numLevels: number): numbe
  * to reset the numbers to 0 and leave the levels behind. With no level there
  * is nothing to go on, so the row stays unscored.
  *
- * The same fault could also store another centre's levels here. So where the
- * number is lost and another centre has the same level for the row, neither is
- * restored, and the assessor scores it again. `otherCentres` holds this
- * activity's levels in each other centre that uses it.
+ * The same fault could also store another centre's levels here, and nothing in
+ * the record says whose they are. With `levelsInDoubt`, a row that lost its
+ * number gets neither back, and the assessor scores it again.
  */
 export function restoreActivity(
   saved: ScoresByCompetency | null | undefined,
   savedKeys: SelectedKeysByCompetency | null | undefined,
-  otherCentres: Array<SelectedKeysByCompetency | null | undefined>
+  levelsInDoubt: boolean
 ): { scores: ScoresByCompetency; selectedKeys: SelectedKeysByCompetency } {
   const scores: ScoresByCompetency = {};
   const selectedKeys: SelectedKeysByCompetency = {};
@@ -68,7 +67,7 @@ export function restoreActivity(
     Object.entries(bySub ?? {}).forEach(([subComp, key]) => {
       if (typeof key !== 'string') return;
       if (!(scores[competencyId]?.[subComp] > 0)) {
-        if (otherCentres.some(other => other?.[competencyId]?.[subComp] === key)) return;
+        if (levelsInDoubt) return;
         const level = parseScoreKeyLevel(key);
         if (level > 0) scores[competencyId] = { ...scores[competencyId], [subComp]: level };
       }
