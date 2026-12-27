@@ -233,6 +233,8 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   loading: boolean;
+  /** A stored login is still being looked up, so the ids below may yet arrive. */
+  profileLoading: boolean;
   participantId: string | null;
   assessorId: string | null;
   assignments: ParticipantAssignments | null;
@@ -274,6 +276,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [assessmentCenters, setAssessmentCenters] =
     useState<AssessmentCentersData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileLoading, setProfileLoading] = useState(true);
   const [assignmentsLoading, setAssignmentsLoading] = useState(false);
   const [assessorGroupsLoading, setAssessorGroupsLoading] = useState(false);
   const [assessmentCentersLoading, setAssessmentCentersLoading] =
@@ -574,7 +577,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (storedToken) {
       setToken(storedToken);
       // Fetch user profile with existing token
-      fetchUserProfile(storedToken);
+      fetchUserProfile(storedToken).finally(() => setProfileLoading(false));
+    } else {
+      setProfileLoading(false);
     }
     setLoading(false);
   }, [clearUserScopedState]);
@@ -665,6 +670,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         user,
         token,
         loading,
+        profileLoading,
         participantId,
         assessorId,
         assignments,

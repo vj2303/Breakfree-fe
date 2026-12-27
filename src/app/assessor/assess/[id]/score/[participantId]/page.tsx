@@ -99,9 +99,14 @@ function readableSubmissionType(submissionType?: string): string {
 const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   const { participantId } = React.use(params);
   const router = useRouter();
-  const { assessorId, token } = useAuth();
+  const { assessorId, token, profileLoading } = useAuth();
+  // After a refresh the login is still being looked up when this page first renders.
+  const signInPending = profileLoading && (!assessorId || !token);
   const [participantDetails, setParticipantDetails] = useState<ParticipantDetails | null>(null);
   const [loading, setLoading] = useState(true);
+  /** The participant could not be loaded: there is nothing to show, so this replaces the page. */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** An action failed. Shown on the page, which keeps the assessor's unsaved work. */
   const [error, setError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
@@ -180,14 +185,16 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
 
   useEffect(() => {
     const fetchParticipantDetails = async () => {
+      if (signInPending) return;
       if (!assessorId || !token) {
-        setError('Assessor ID or token not available');
+        setLoadError('Assessor ID or token not available');
         setLoading(false);
         return;
       }
 
       try {
         setLoading(true);
+        setLoadError(null);
         const response = await fetch(`/api/assessors/${assessorId}/participants/${participantId}`, {
           method: 'GET',
           headers: {
@@ -201,18 +208,18 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         if (result.success) {
           setParticipantDetails(result);
         } else {
-          setError(result.message || 'Failed to fetch participant details');
+          setLoadError(result.message || 'Failed to fetch participant details');
         }
       } catch (err) {
         console.error('Error fetching participant details:', err);
-        setError('An error occurred while fetching participant details');
+        setLoadError('An error occurred while fetching participant details');
       } finally {
         setLoading(false);
       }
     };
 
     fetchParticipantDetails();
-  }, [assessorId, token, participantId]);
+  }, [assessorId, token, participantId, signInPending]);
 
   // Fetch assessment center descriptors when participant details are loaded
   useEffect(() => {
@@ -918,6 +925,8 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   };
 
   const submitScores = async (assignmentId: string, status: 'DRAFT' | 'SUBMITTED') => {
+    setError(null);
+
     if (!participantDetails?.data || !assessorId || !token) {
       setError('Missing required data for score submission');
       return;
@@ -973,7 +982,6 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
 
     setIsSubmittingScore(true);
     setDraftStatus(status);
-    setError(null);
 
     try {
       const assignment = participantDetails.data.assignments.find(a => a.assignmentId === assignmentId);
@@ -1100,7 +1108,11 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       }
     } catch (err) {
       console.error('Error submitting scores:', err);
-      setError(err instanceof Error ? err.message : 'An error occurred while submitting scores');
+      const reason = err instanceof Error ? err.message : 'unknown error';
+      setError(
+        `${status === 'DRAFT' ? 'Your draft was not saved' : 'Your scores were not submitted'} (${reason}). ` +
+          'Your work is still on this page. Please try again.'
+      );
     } finally {
       setIsSubmittingScore(false);
       setDraftStatus(null);
@@ -1177,7 +1189,8 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       console.log('PDF report downloaded successfully');
 
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred while generating the report');
+      const reason = err instanceof Error ? err.message : 'unknown error';
+      setError(`The report was not generated (${reason}). Please try again.`);
       console.error('Error generating report:', err);
     } finally {
       setIsGenerating(false);
@@ -1278,12 +1291,12 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     );
   }
 
-  if (error || !participantDetails || !participantDetails.data) {
+  if (loadError || !participantDetails || !participantDetails.data) {
     return (
       <div className="min-h-screen bg-gray-50 p-6">
         <div className="max-w-6xl mx-auto bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <h1 className="text-xl font-semibold mb-3 text-black">Error Loading Participant</h1>
-          <p className="text-sm text-red-600 mb-4">{error || 'Invalid participant data received'}</p>
+          <p className="text-sm text-red-600 mb-4">{loadError || 'Invalid participant data received'}</p>
           <button
             onClick={() => router.back()}
             className="flex items-center gap-2 text-gray-700 hover:text-black text-sm"
@@ -1668,7 +1681,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
                 />
 
                 {error && (
-                  <div className="border-b border-red-200 bg-red-50 px-4 py-2.5">
+                  <div role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2.5">
                     <p className="text-xs text-red-800">{error}</p>
                   </div>
                 )}
@@ -1841,6 +1854,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
                   participantName={participantDetails.data.participant.name}
                   rows={summaryRows}
                   isGenerating={isGenerating}
+                  error={error}
                   onClose={() => setSummaryOpen(false)}
                   onGenerateReport={generateReport}
                 />

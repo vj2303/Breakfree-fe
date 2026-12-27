@@ -21,6 +21,8 @@ export interface FinalSummaryModalProps {
   participantName: string;
   rows: FinalSummaryRow[];
   isGenerating: boolean;
+  /** Why the last action failed. This window covers the page's own message. */
+  error: string | null;
   onClose: () => void;
   onGenerateReport: () => void;
 }
@@ -45,6 +47,7 @@ export default function FinalSummaryModal({
   participantName,
   rows,
   isGenerating,
+  error,
   onClose,
   onGenerateReport,
 }: FinalSummaryModalProps) {
@@ -127,6 +130,12 @@ export default function FinalSummaryModal({
             </tbody>
           </table>
         </div>
+
+        {error && (
+          <p role="alert" className="border-t border-red-200 bg-red-50 px-6 py-2.5 text-xs text-red-800">
+            {error}
+          </p>
+        )}
 
         <div className="flex justify-end gap-2 px-6 py-4">
           <button
