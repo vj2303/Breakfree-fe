@@ -5,6 +5,7 @@ import { Loader2, ArrowLeft } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { downloadParticipantReportPdf } from '@/lib/reports/participantReportPdf';
+import { statusesToSend, submittedActivityIds } from '@/lib/activitySubmission';
 import { aiScoringApi, type AiSuggestion } from '@/lib/aiScoringApi';
 
 import {
@@ -36,6 +37,7 @@ import type { Observation, ObservationsByActivity } from './lib/observations';
 import type {
   AssessorScore,
   ActivityWithSubmissions,
+  Assignment,
   ParticipantDetails,
   ReportDescriptorState,
   ReportDescriptorsByCompetency,
@@ -103,6 +105,14 @@ function readableSubmissionType(submissionType?: string): string {
   }
 }
 
+/** Save changes is for an activity that is already submitted; the other two are for a draft. */
+type SaveAction = 'DRAFT' | 'SUBMIT' | 'CHANGES';
+
+const NOT_SAVED: Record<SaveAction, string> = {
+  DRAFT: 'Your draft was not saved',
+  SUBMIT: 'Your scores were not submitted',
+  CHANGES: 'Your changes were not saved',
+};
 
 const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   const { participantId } = React.use(params);
@@ -132,8 +142,13 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   const [activityCompetencyScores, setActivityCompetencyScores] = useState<Record<string, Record<string, Record<string, number>>>>({}); // activityId -> competencyId -> subCompetency -> score
   const [isSubmittingScore, setIsSubmittingScore] = useState(false);
   const [scoreStatus, setScoreStatus] = useState<Record<string, 'DRAFT' | 'SUBMITTED' | 'FINALIZED'>>({}); // assignmentId -> status
-  /** activityId -> 'SUBMITTED'. An activity missing here is still a draft. */
-  const [activityStatuses, setActivityStatuses] = useState<Record<string, 'SUBMITTED'>>({});
+  /**
+   * centreId -> activityId -> 'SUBMITTED'. An activity missing here is still a draft. Kept by
+   * centre because the same activity can be in two, submitted in only one of them.
+   */
+  const [activityStatuses, setActivityStatuses] = useState<
+    Record<string, Record<string, 'SUBMITTED'>>
+  >({});
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string | null>(null);
   const [assessmentCenterId, setAssessmentCenterId] = useState<string | null>(null);
@@ -169,7 +184,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   const [activeSubCompIndex, setActiveSubCompIndex] = useState(0);
   const [activeSubmissionId, setActiveSubmissionId] = useState<string | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const [draftStatus, setDraftStatus] = useState<'DRAFT' | 'SUBMITTED' | null>(null);
+  const [savingAs, setSavingAs] = useState<SaveAction | null>(null);
 
   /** Observations against the evidence, from the assessor and from AI suggestions. */
   const [observations, setObservations] = useState<ObservationsByActivity>({});
@@ -504,6 +519,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       const initialReportDescriptors: Record<string, ReportDescriptorsByCompetency> = {};
       centreScores.current = {};
       const initialStatus: Record<string, 'DRAFT' | 'SUBMITTED' | 'FINALIZED'> = {};
+      const initialActivityStatuses: Record<string, Record<string, 'SUBMITTED'>> = {};
       // The centre in the address, or the first one.
       const targetAssignment =
         participantDetails.data.assignments.find(
@@ -589,23 +605,10 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
               setObservations(prev => ({ ...restored, ...prev }));
             }
           }
-          // Which activities have actually been submitted. A record saved
-          // before per-activity submission has no map; back then one Submit
-          // covered everything, so the row's own status stands for them all.
-          if (assessorScore.activityStatuses && typeof assessorScore.activityStatuses === 'object') {
-            const incoming = assessorScore.activityStatuses as Record<string, string>;
-            const submitted: Record<string, 'SUBMITTED'> = {};
-            Object.entries(incoming).forEach(([activityId, value]) => {
-              if (value === 'SUBMITTED') submitted[activityId] = 'SUBMITTED';
-            });
-            setActivityStatuses(prev => ({ ...prev, ...submitted }));
-          } else if (assessorScore.status === 'SUBMITTED' || assessorScore.status === 'FINALIZED') {
-            const legacy: Record<string, 'SUBMITTED'> = {};
-            Object.keys(assessorScore.activityCompetencyScores || {}).forEach(activityId => {
-              legacy[activityId] = 'SUBMITTED';
-            });
-            setActivityStatuses(prev => ({ ...prev, ...legacy }));
-          }
+          // Which activities have actually been submitted, in this centre.
+          initialActivityStatuses[assignment.assessmentCenter.id] = Object.fromEntries(
+            submittedActivityIds(assessorScore).map(activityId => [activityId, 'SUBMITTED' as const])
+          );
           // Load assignment selected score keys if available
           if (assessorScore.assignmentSelectedScoreKeys) {
             setAssignmentSelectedScoreKeys(prev => ({
@@ -687,6 +690,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       setActivitySubCompComments(initialActivitySubComp);
       setAssignmentSubCompComments(initialAssignmentSubComp);
       setScoreStatus(initialStatus);
+      setActivityStatuses(initialActivityStatuses);
       
       if (targetAssignment) {
         setSelectedAssignmentId(targetAssignment.assignmentId);
@@ -950,7 +954,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     );
   };
 
-  const submitScores = async (assignmentId: string, status: 'DRAFT' | 'SUBMITTED') => {
+  const submitScores = async (assignmentId: string, action: SaveAction) => {
     setError(null);
 
     if (!participantDetails?.data || !assessorId || !token) {
@@ -967,15 +971,46 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     const submittingActivity = assignmentForSubmit?.activities.find(
       a => a.activityId === selectedActivityId
     );
+    const submittedInCentre =
+      activityStatuses[assignmentForSubmit?.assessmentCenter.id ?? ''] ?? {};
+    const nameOf = (a: Assignment['activities'][number]) => a.displayName || a.activityDetail.name;
 
-    if (status === 'SUBMITTED') {
+    // One record holds every activity, so saving one saves the changes made to the others too.
+    const otherSubmitted = !editMode
+      ? []
+      : (assignmentForSubmit?.activities || [])
+          .filter(a => a.activityId !== selectedActivityId)
+          .filter(a => submittedInCentre[a.activityId] === 'SUBMITTED')
+          .map(a => `  • ${nameOf(a)}`);
+    const alsoSaved =
+      otherSubmitted.length > 0
+        ? '\n\nChanges you made on this page to these submitted activities are saved too, and not as a draft:\n' +
+          otherSubmitted.join('\n')
+        : '';
+
+    if (action === 'CHANGES' && submittingActivity) {
+      // Said, not blocked: partial work can still be saved.
+      const { scored, total } = activityProgressFor(assignmentId, submittingActivity.activityId);
+      const blanks = total - scored;
+      const ok = window.confirm(
+        `Save your changes to "${nameOf(submittingActivity)}" for ${participantDetails.data.participant.name}?\n\n` +
+          'It is already submitted, so reports use the changes at once.' +
+          (blanks > 0
+            ? `\n\n${blanks} of ${total} competencies still ${blanks === 1 ? 'has' : 'have'} blank scores. Reports leave the blanks out.`
+            : '') +
+          alsoSaved
+      );
+      if (!ok) return;
+    }
+    if (action === 'DRAFT' && alsoSaved && !window.confirm(`Save this draft?${alsoSaved}`)) return;
+
+    if (action === 'SUBMIT') {
       if (!submittingActivity) {
         setError('Choose an activity before submitting.');
         return;
       }
 
-      const activityName =
-        submittingActivity.displayName || submittingActivity.activityDetail.name;
+      const activityName = nameOf(submittingActivity);
       const { scored, total } = activityProgressFor(assignmentId, submittingActivity.activityId);
 
       // An unscored competency is "not yet scored", never a zero, so it is
@@ -990,8 +1025,8 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
 
       const remaining = (assignmentForSubmit?.activities || [])
         .filter(a => a.activityId !== submittingActivity.activityId)
-        .filter(a => activityStatuses[a.activityId] !== 'SUBMITTED')
-        .map(a => a.displayName || a.activityDetail.name);
+        .filter(a => submittedInCentre[a.activityId] !== 'SUBMITTED')
+        .map(nameOf);
 
       const ok = window.confirm(
         `Submit "${activityName}" for ${participantDetails.data.participant.name}?\n\n` +
@@ -1001,13 +1036,22 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
             ? `\n\nStill to score, and NOT submitted by this: \n${remaining
                 .map(n => `  • ${n}`)
                 .join('\n')}`
-            : '\n\nThis is the last activity for this participant.')
+            : '\n\nThis is the last activity for this participant.') +
+          alsoSaved
       );
       if (!ok) return;
     }
 
+    // An admin finalizes the whole record, and an assessor's later change must not undo that.
+    const status =
+      action === 'DRAFT'
+        ? 'DRAFT'
+        : scoreStatus[assignmentId] === 'FINALIZED'
+          ? 'FINALIZED'
+          : 'SUBMITTED';
+
     setIsSubmittingScore(true);
-    setDraftStatus(status);
+    setSavingAs(action);
 
     try {
       const assignment = participantDetails.data.assignments.find(a => a.assignmentId === assignmentId);
@@ -1079,10 +1123,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         observations,
         // Only the activity being submitted changes state; the server merges
         // this into whatever was submitted before.
-        activityStatuses:
-          status === 'SUBMITTED' && submittingActivity
-            ? { [submittingActivity.activityId]: 'SUBMITTED' as const }
-            : undefined,
+        activityStatuses: statusesToSend(savedRecord, action === 'DRAFT' ? undefined : submittingActivity?.activityId),
         activitySelectedScoreKeys: withCentreActivities(
           savedRecord?.activitySelectedScoreKeys,
           activitySelectedScoreKeys,
@@ -1116,18 +1157,25 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         );
         setScoreStatus(prev => ({ ...prev, [assignmentId]: status }));
 
-        if (status === 'DRAFT') {
+        if (action === 'DRAFT') {
           alert(`Scores saved as draft for ${assignment.assessmentCenter.displayName}!`);
+          router.push('/assessor/assess');
+        } else if (action === 'CHANGES') {
+          alert(`Changes saved for ${participantDetails.data.participant.name}.`);
           router.push('/assessor/assess');
         } else if (submittingActivity) {
           const submittedId = submittingActivity.activityId;
-          setActivityStatuses(prev => ({ ...prev, [submittedId]: 'SUBMITTED' }));
+          const centreId = assignment.assessmentCenter.id;
+          setActivityStatuses(prev => ({
+            ...prev,
+            [centreId]: { ...prev[centreId], [submittedId]: 'SUBMITTED' },
+          }));
 
           // Stay on the participant while they still have activities to score,
           // and move to the next one — being bounced to the list after each
           // activity is what made it tempting to submit everything at once.
           const nextActivity = (assignment.activities || []).find(
-            a => a.activityId !== submittedId && activityStatuses[a.activityId] !== 'SUBMITTED'
+            a => a.activityId !== submittedId && submittedInCentre[a.activityId] !== 'SUBMITTED'
           );
 
           if (nextActivity) {
@@ -1151,12 +1199,12 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       console.error('Error submitting scores:', err);
       const reason = err instanceof Error ? err.message : 'unknown error';
       setError(
-        `${status === 'DRAFT' ? 'Your draft was not saved' : 'Your scores were not submitted'} (${reason}). ` +
+        `${NOT_SAVED[action]} (${reason}). ` +
           'Your work is still on this page. Please try again.'
       );
     } finally {
       setIsSubmittingScore(false);
-      setDraftStatus(null);
+      setSavingAs(null);
     }
   };
 
@@ -1304,6 +1352,8 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
           
           if (!selectedAssignment) return null;
 
+          const submittedInCentre = activityStatuses[selectedAssignment.assessmentCenter.id] ?? {};
+
           const selectedActivity = selectedActivityId
             ? selectedAssignment.activities.find((a) => a.activityId === selectedActivityId)
             : undefined;
@@ -1347,7 +1397,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
                 ),
                 scored,
                 total,
-                submitted: activityStatuses[activity.activityId] === 'SUBMITTED',
+                submitted: submittedInCentre[activity.activityId] === 'SUBMITTED',
               };
             });
 
@@ -1378,7 +1428,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
           // an admin action over the entire record, so it still locks everything.
           const assignmentFinalized = scoreStatus[selectedAssignmentId] === 'FINALIZED';
           const selectedActivitySubmitted =
-            !!selectedActivityId && activityStatuses[selectedActivityId] === 'SUBMITTED';
+            !!selectedActivityId && submittedInCentre[selectedActivityId] === 'SUBMITTED';
 
           const lifecycleStatus: ScoreLifecycleStatus = assignmentFinalized
             ? 'FINALIZED'
@@ -1617,11 +1667,13 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
                   editMode={editMode}
                   editReason={editReason}
                   onEditReasonChange={setEditReason}
-                  isSubmitting={isSubmittingScore && draftStatus === 'SUBMITTED'}
-                  isSavingDraft={isSubmittingScore && draftStatus === 'DRAFT'}
+                  activitySubmitted={selectedActivitySubmitted}
+                  isSubmitting={isSubmittingScore && savingAs === 'SUBMIT'}
+                  isSaving={isSubmittingScore && savingAs !== 'SUBMIT'}
                   onBack={() => router.back()}
                   onSaveDraft={() => submitScores(selectedAssignmentId, 'DRAFT')}
-                  onSubmit={() => submitScores(selectedAssignmentId, 'SUBMITTED')}
+                  onSaveChanges={() => submitScores(selectedAssignmentId, 'CHANGES')}
+                  onSubmit={() => submitScores(selectedAssignmentId, 'SUBMIT')}
                 />
 
                 <ActivityRail

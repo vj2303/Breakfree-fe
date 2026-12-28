@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useAuth } from '@/context/AuthContext';
+import { isActivitySubmitted } from '@/lib/activitySubmission';
 
 interface RawRecord {
   [key: string]: any;
@@ -23,9 +24,9 @@ export interface WorkloadRow {
   submissionCount: number;
   totalActivities: number;
   status: WorkloadStatus;
-  /** Name of the first activity the participant submitted but the assessor has not signed off. */
+  /** Name of the first activity the participant handed in and the assessor has not submitted. */
   nextActivityName: string | null;
-  /** Most recent participant submission, for "waiting Nd". */
+  /** Most recent participant submission the assessor has not submitted a score for, for "waiting Nd". */
   lastSubmissionAt: number | null;
   /** When this assessor last touched the score, for the recent-activity feed. */
   scoreUpdatedAt: number | null;
@@ -102,20 +103,25 @@ export function useAssessorWorkload() {
             const score = (entry.assessorScore || null) as RawRecord | null;
             const scoreStatus = typeof score?.status === 'string' ? score.status : null;
 
-            const submissionStamps = (entry.activities || [])
+            const activities: RawRecord[] = entry.activities || [];
+            const toScore = activities.filter(
+              (activity) => !isActivitySubmitted(score, activity.activityId)
+            );
+
+            const submissionStamps = toScore
               .map((activity: RawRecord) =>
                 timestampOf(activity.submission?.submittedAt || activity.submission?.createdAt)
               )
               .filter((stamp: number | null): stamp is number => stamp !== null);
 
-            const firstSubmitted = (entry.activities || []).find(
-              (activity: RawRecord) => activity.submission
-            );
+            const firstToScore = toScore.find((activity) => activity.submission);
 
+            // A submitted record can hold a draft of another activity, so it is
+            // complete once every activity is submitted, as on the group page.
             const status: WorkloadStatus =
-              scoreStatus === 'SUBMITTED' || scoreStatus === 'FINALIZED'
+              scoreStatus === 'FINALIZED' || (activities.length > 0 && toScore.length === 0)
                 ? 'signed_off'
-                : scoreStatus === 'DRAFT'
+                : scoreStatus === 'DRAFT' || scoreStatus === 'SUBMITTED'
                   ? 'in_progress'
                   : (entry.submissionCount || 0) > 0
                     ? 'awaiting'
@@ -131,11 +137,11 @@ export function useAssessorWorkload() {
               centreId: centre.assessmentCenterId,
               centreName: centre.assessmentCenterName || '',
               submissionCount: entry.submissionCount || 0,
-              totalActivities: entry.totalActivities || (entry.activities || []).length,
+              totalActivities: entry.totalActivities || activities.length,
               status,
               nextActivityName:
-                firstSubmitted?.activityDetail?.name ||
-                firstSubmitted?.activityType ||
+                firstToScore?.activityDetail?.name ||
+                firstToScore?.activityType ||
                 null,
               lastSubmissionAt:
                 submissionStamps.length > 0 ? Math.max(...submissionStamps) : null,

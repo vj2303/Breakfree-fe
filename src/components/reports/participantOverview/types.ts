@@ -24,7 +24,7 @@ export interface CompletionRow {
   activityType: string;
   /** Minutes, when the activity carries a duration. */
   durationMinutes: number | null;
-  /** Assessors who have scored this activity. */
+  /** Assessors who have started or submitted a score for this activity. */
   assessors: string[];
   isSubmitted: boolean;
   completedAt: string | null;

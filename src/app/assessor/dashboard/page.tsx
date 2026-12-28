@@ -75,7 +75,12 @@ export default function AssessorHome() {
     if (now === null) return [];
     return rows
       .filter((row) => row.status === 'awaiting' || row.status === 'in_progress')
-      .sort((a, b) => (a.lastSubmissionAt ?? 0) - (b.lastSubmissionAt ?? 0))
+      // Longest wait first; with nothing handed in there is nothing to score yet, so those go last.
+      .sort(
+        (a, b) =>
+          (a.lastSubmissionAt ?? Number.MAX_SAFE_INTEGER) -
+          (b.lastSubmissionAt ?? Number.MAX_SAFE_INTEGER)
+      )
       .slice(0, 5)
       .map((row) => {
         const days = row.lastSubmissionAt ? waitingDays(row.lastSubmissionAt, now) : null;
@@ -112,9 +117,11 @@ export default function AssessorHome() {
         name: `${row.participantName} — ${
           row.scoreStatus === 'FINALIZED'
             ? 'signed off'
-            : row.scoreStatus === 'SUBMITTED'
+            : row.status === 'signed_off'
               ? 'submitted'
-              : 'scoring started'
+              : row.scoreStatus === 'SUBMITTED'
+                ? 'partly submitted'
+                : 'scoring started'
         }`,
         context: `${row.centreName} · ${row.groupName}`,
         meta: relativeTime(row.scoreUpdatedAt as number, now),

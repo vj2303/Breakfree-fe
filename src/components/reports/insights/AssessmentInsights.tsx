@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 
+import { isActivitySubmitted } from '@/lib/activitySubmission';
 import { API_BASE_URL_WITH_API } from '@/lib/apiConfig';
 
 import CompetencyChangeTable from './CompetencyChangeTable';
@@ -294,9 +295,12 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
         const scores: RawRecord[] = (scoresJson?.data?.scores || []).filter(
           (score: RawRecord) => score.status === 'SUBMITTED' || score.status === 'FINALIZED'
         );
+        // A submitted record can still hold a draft of another activity.
+        const submittedIds = (score: RawRecord, ids: string[]) =>
+          ids.filter((id) => isActivitySubmitted(score, id));
         const scoredActivityIds = new Set<string>();
         scores.forEach((score) => {
-          Object.keys(score.activityCompetencyScores || {}).forEach((activityId) => {
+          submittedIds(score, Object.keys(score.activityCompetencyScores || {})).forEach((activityId) => {
             if (entry.activityIds.includes(activityId)) scoredActivityIds.add(activityId);
           });
         });
@@ -322,7 +326,11 @@ export default function AssessmentInsights({ token }: AssessmentInsightsProps) {
           const readinessRow = readinessById.get(competency.id) || {};
           const assessors = scores.map((score) => {
             const averageOver = (ids: string[]) =>
-              assessorCompetencyAverage(score as unknown as AssessorRecord, ids, competency);
+              assessorCompetencyAverage(
+                score as unknown as AssessorRecord,
+                submittedIds(score, ids),
+                competency
+              );
             return {
               assessorName: score.assessor?.name || 'Unknown assessor',
               status: (score.status as string) || 'NOT_STARTED',
