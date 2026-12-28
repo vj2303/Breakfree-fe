@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Download, FileSpreadsheet, Loader2, Sparkles } from 'lucide-react';
 
+import { isActivitySubmitted } from '@/lib/activitySubmission';
 import { API_BASE_URL_WITH_API } from '@/lib/apiConfig';
 
 import AssessmentCompletionTable from './AssessmentCompletionTable';
@@ -213,17 +214,28 @@ export default function ParticipantOverview({
 
       // ---- Assessor scores ----
       const rawScores: RawRecord[] = scoresJson?.data?.scores || [];
-      const assessorRecords: AssessorRecord[] = rawScores.map((score) => ({
-        id: score.id,
-        name: score.assessor?.name || 'Assessor',
-        email: score.assessor?.email || '',
-        status: score.status || 'DRAFT',
-        activityCompetencyScores: score.activityCompetencyScores || {},
-        activitySelectedScoreKeys: score.activitySelectedScoreKeys || {},
-        activitySubCompetencyComments: score.activitySubCompetencyComments || {},
-        activityComments: score.activityComments || {},
-        overallComments: score.overallComments || '',
-      }));
+      // Submitted work only, as in Assessment Insights: nothing on this screen or
+      // in its Excel file marks a score as a draft. A submitted record can still
+      // hold a draft of another activity, so its activities are filtered too.
+      const assessorRecords: AssessorRecord[] = rawScores
+        .filter((score) => score.status === 'SUBMITTED' || score.status === 'FINALIZED')
+        .map((score) => {
+          const submitted = <T,>(byActivity: Record<string, T> | null | undefined) =>
+            Object.fromEntries(
+              Object.entries(byActivity || {}).filter(([id]) => isActivitySubmitted(score, id))
+            );
+          return {
+            id: score.id,
+            name: score.assessor?.name || 'Assessor',
+            email: score.assessor?.email || '',
+            status: score.status,
+            activityCompetencyScores: submitted(score.activityCompetencyScores),
+            activitySelectedScoreKeys: submitted(score.activitySelectedScoreKeys),
+            activitySubCompetencyComments: submitted(score.activitySubCompetencyComments),
+            activityComments: submitted(score.activityComments),
+            overallComments: score.overallComments || '',
+          };
+        });
       setAssessors(assessorRecords);
 
       // Descriptors can also ride along on the score payload.
@@ -263,9 +275,10 @@ export default function ParticipantOverview({
               configured?.activityType ||
               '',
             durationMinutes: readDuration(detail),
-            assessors: assessorRecords
-              .filter((assessor) => Boolean(assessor.activityCompetencyScores?.[activityId]))
-              .map((assessor) => assessor.name),
+            // Shown as "Assessors assigned", so a draft counts here.
+            assessors: rawScores
+              .filter((score) => Boolean(score.activityCompetencyScores?.[activityId]))
+              .map((score) => score.assessor?.name || 'Assessor'),
             isSubmitted: Boolean(activity.isSubmitted),
             completedAt: submission?.submittedAt || submission?.createdAt || null,
           });

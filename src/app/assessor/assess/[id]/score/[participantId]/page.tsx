@@ -994,9 +994,15 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         : '';
 
     if (action === 'CHANGES' && submittingActivity) {
+      // Said, not blocked: partial work can still be saved.
+      const { scored, total } = activityProgressFor(assignmentId, submittingActivity.activityId);
+      const blanks = total - scored;
       const ok = window.confirm(
         `Save your changes to "${nameOf(submittingActivity)}" for ${participantDetails.data.participant.name}?\n\n` +
           'It is already submitted, so reports use the changes at once.' +
+          (blanks > 0
+            ? `\n\n${blanks} of ${total} competencies still ${blanks === 1 ? 'has' : 'have'} blank scores. Reports leave the blanks out.`
+            : '') +
           alsoSaved
       );
       if (!ok) return;
