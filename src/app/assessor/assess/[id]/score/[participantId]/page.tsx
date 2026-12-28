@@ -21,6 +21,7 @@ import {
   mergeAssignmentSubCompCommentsFromApi,
   normalizeStoredToLevel,
   restoreActivity,
+  restoreReportDescriptors,
   sumScoreTotals,
   toPercent,
   withCentreActivities,
@@ -38,6 +39,8 @@ import type {
   ActivityWithSubmissions,
   EvaluationResponse,
   ParticipantDetails,
+  ReportDescriptorState,
+  ReportDescriptorsByCompetency,
   ScoreLifecycleStatus,
   SubmissionRecord,
 } from './lib/types';
@@ -48,7 +51,6 @@ import type { FinalSummaryRow } from './components/FinalSummaryModal';
 import ProgressSidebar from './components/ProgressSidebar';
 import type { ProgressCompetency } from './components/ProgressSidebar';
 import ScoringForm from './components/ScoringForm';
-import type { ReportDescriptorState } from './components/ScoringForm';
 import ActivityRail from './components/ActivityRail';
 import type { RailActivity } from './components/ActivityRail';
 import ScoringTopBar from './components/ScoringTopBar';
@@ -59,6 +61,7 @@ import type { TopBarActivity } from './components/ScoringTopBar';
 interface CentreScores {
   scores: Record<string, Record<string, Record<string, number>>>;
   selectedKeys: Record<string, Record<string, Record<string, string>>>;
+  reportDescriptors: Record<string, ReportDescriptorsByCompetency>;
 }
 
 interface ParticipantScoringProps {
@@ -152,7 +155,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     Record<string, Array<{ id: string; competencyName: string; subCompetencyNames: string[] }>>
   >({});
   /**
-   * Scores and levels of the centres not on screen, by centre. The page holds
+   * Scores, levels and report wording of the centres not on screen, by centre. The page holds
    * one set per activity, and the same activity can be in two centres.
    */
   const centreScores = useRef<Record<string, CentreScores>>({});
@@ -176,11 +179,11 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   /** Observations against the evidence, from the assessor and from AI suggestions. */
   const [observations, setObservations] = useState<ObservationsByActivity>({});
   /**
-   * Report descriptor overrides, keyed `activityId|competencyId|subCompetency`.
-   * UI only: with no override the text mirrors the selected rubric descriptor.
+   * The assessor's own report wording: activityId -> competencyId -> subCompetency.
+   * With none, the text mirrors the selected rubric descriptor.
    */
   const [reportDescriptors, setReportDescriptors] = useState<
-    Record<string, { text: string; include: boolean; edited: boolean }>
+    Record<string, ReportDescriptorsByCompetency>
   >({});
 
   useEffect(() => {
@@ -396,31 +399,6 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     return own && typeof own === 'object' ? (own as Record<string, string>) : {};
   };
 
-  /**
-   * `{activityId: {competencyId: {subCompetency: {text, include, edited}}}}`
-   * for saving. Only entries the assessor touched are stored; the rest can be
-   * rebuilt from the rubric level they selected.
-   */
-  const buildReportDescriptorsForSave = () => {
-    const out: Record<string, Record<string, Record<string, { text: string; include: boolean; edited: boolean }>>> = {};
-    Object.entries(reportDescriptors).forEach(([key, value]) => {
-      if (!value) return;
-      // Keys are `activityId|competencyId|subCompetency`; the sub-competency
-      // is the remainder, since its text can contain separators.
-      const [activityId, competencyId, ...rest] = key.split('|');
-      const subCompetency = rest.join('|');
-      if (!activityId || !competencyId || !subCompetency) return;
-      out[activityId] = out[activityId] || {};
-      out[activityId][competencyId] = out[activityId][competencyId] || {};
-      out[activityId][competencyId][subCompetency] = {
-        text: value.text ?? '',
-        include: value.include !== false,
-        edited: !!value.edited,
-      };
-    });
-    return out;
-  };
-
   // ---- AI-assisted scoring -------------------------------------------------
   // The model proposes a level per sub-competency; nothing is scored until the
   // assessor presses "Use this".
@@ -528,6 +506,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       const initialScores: Record<string, Record<string, Record<string, number>>> = {};
       const initialActivityScores: Record<string, Record<string, Record<string, number>>> = {};
       const initialSelectedKeys: Record<string, Record<string, Record<string, string>>> = {};
+      const initialReportDescriptors: Record<string, ReportDescriptorsByCompetency> = {};
       centreScores.current = {};
       const initialStatus: Record<string, 'DRAFT' | 'SUBMITTED' | 'FINALIZED'> = {};
       // The centre in the address, or the first one.
@@ -668,6 +647,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         const centre = (centreScores.current[assignment.assessmentCenter.id] ??= {
           scores: {},
           selectedKeys: {},
+          reportDescriptors: {},
         });
         assignment.activities.forEach(({ activityId, competency }) => {
           const { scores, selectedKeys } = restoreActivity(
@@ -689,19 +669,25 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
           );
           centre.scores[activityId] = scores;
           centre.selectedKeys[activityId] = selectedKeys;
+          centre.reportDescriptors[activityId] = restoreReportDescriptors(
+            assessorScore?.reportDescriptors?.[activityId]
+          );
         });
         Object.assign(initialActivityScores, centre.scores);
         Object.assign(initialSelectedKeys, centre.selectedKeys);
+        Object.assign(initialReportDescriptors, centre.reportDescriptors);
       });
 
       // The same activity can be in two centres. The centre being scored wins.
       const target = targetAssignment && centreScores.current[targetAssignment.assessmentCenter.id];
       Object.assign(initialActivityScores, target?.scores);
       Object.assign(initialSelectedKeys, target?.selectedKeys);
+      Object.assign(initialReportDescriptors, target?.reportDescriptors);
 
       setCompetencyScores(initialScores);
       setActivityCompetencyScores(initialActivityScores);
       setActivitySelectedScoreKeys(initialSelectedKeys);
+      setReportDescriptors(initialReportDescriptors);
       setActivityComments(initialActivityComments);
       setActivitySubCompComments(initialActivitySubComp);
       setAssignmentSubCompComments(initialAssignmentSubComp);
@@ -722,7 +708,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       .filter(a => a.assessmentCenter.id === centreId)
       .flatMap(a => a.activities.map(x => x.activityId));
 
-  /** Shows another centre, setting aside this one's scores, saved or not, for when it is shown again. */
+  /** Shows another centre, setting aside this one's scores and wording, saved or not, for when it is shown again. */
   const selectCentre = (assignment: ParticipantDetails['data']['assignments'][number]) => {
     const current = participantDetails?.data.assignments.find(
       a => a.assignmentId === selectedAssignmentId
@@ -733,11 +719,13 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       centreScores.current[centreId] = {
         scores: withCentreActivities(null, activityCompetencyScores, ids),
         selectedKeys: withCentreActivities(null, activitySelectedScoreKeys, ids),
+        reportDescriptors: withCentreActivities(null, reportDescriptors, ids),
       };
     }
     const next = centreScores.current[assignment.assessmentCenter.id];
     setActivityCompetencyScores(prev => ({ ...prev, ...next?.scores }));
     setActivitySelectedScoreKeys(prev => ({ ...prev, ...next?.selectedKeys }));
+    setReportDescriptors(prev => ({ ...prev, ...next?.reportDescriptors }));
     setSelectedAssignmentId(assignment.assignmentId);
     if (assignment.activities.length > 0) {
       setSelectedActivityId(assignment.activities[0].activityId);
@@ -927,16 +915,29 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     }));
   };
 
-  const reportDescriptorKey = (activityId: string, competencyId: string, subComp: string) =>
-    `${activityId}|${competencyId}|${subComp}`;
-
   const setReportDescriptor = (
-    key: string,
-    patch: Partial<{ text: string; include: boolean; edited: boolean }>
+    activityId: string,
+    competencyId: string,
+    subComp: string,
+    patch: Partial<ReportDescriptorState>
   ) => {
     setReportDescriptors((prev) => {
-      const current = prev[key] ?? { text: '', include: true, edited: false };
-      return { ...prev, [key]: { ...current, ...patch } };
+      const byCompetency = prev[activityId];
+      const current = byCompetency?.[competencyId]?.[subComp] ?? {
+        text: '',
+        include: true,
+        edited: false,
+      };
+      return {
+        ...prev,
+        [activityId]: {
+          ...byCompetency,
+          [competencyId]: {
+            ...byCompetency?.[competencyId],
+            [subComp]: { ...current, ...patch },
+          },
+        },
+      };
     });
   };
 
@@ -1075,7 +1076,11 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         // Descriptors as the assessor left them (edited wording included) and
         // the notes they captured, so the report can quote the assessor rather
         // than only the rubric's stock text. Both used to be lost on close.
-        reportDescriptors: buildReportDescriptorsForSave(),
+        reportDescriptors: withCentreActivities(
+          savedRecord?.reportDescriptors,
+          reportDescriptors,
+          centreActivityIds
+        ),
         observations,
         // Only the activity being submitted changes state; the server merges
         // this into whatever was submitted before.
@@ -1560,8 +1565,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
             if (!selectedActivity || !activeCompetency) {
               return { text: '', include: true, edited: false };
             }
-            const key = reportDescriptorKey(activityId, activeCompetency.id, subComp);
-            const stored = reportDescriptors[key];
+            const stored = reportDescriptors[activityId]?.[activeCompetency.id]?.[subComp];
             const scoreKey = selectedKeysForActivity?.[activeCompetency.id]?.[subComp];
             const generated = scoreKey
               ? getScoreDescriptions(activityId, activeCompetency.id, subComp)[scoreKey] || ''
@@ -1822,19 +1826,25 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
                         reportDescriptorFor={reportDescriptorFor}
                         onReportDescriptorChange={(sub, text) =>
                           setReportDescriptor(
-                            reportDescriptorKey(activityId, activeCompetency.id, sub),
+                            activityId,
+                            activeCompetency.id,
+                            sub,
                             { text, edited: true }
                           )
                         }
                         onReportDescriptorReset={(sub) =>
                           setReportDescriptor(
-                            reportDescriptorKey(activityId, activeCompetency.id, sub),
+                            activityId,
+                            activeCompetency.id,
+                            sub,
                             { text: '', edited: false }
                           )
                         }
                         onReportDescriptorIncludeChange={(sub, include) =>
                           setReportDescriptor(
-                            reportDescriptorKey(activityId, activeCompetency.id, sub),
+                            activityId,
+                            activeCompetency.id,
+                            sub,
                             { include }
                           )
                         }

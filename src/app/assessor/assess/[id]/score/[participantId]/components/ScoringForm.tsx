@@ -13,15 +13,8 @@ import {
 import type { AiSuggestion } from '@/lib/aiScoringApi';
 import { formatClock } from '../lib/observations';
 import type { Observation } from '../lib/observations';
-import type { Competency } from '../lib/types';
+import type { Competency, ReportDescriptorState } from '../lib/types';
 import ScoreLevelPicker from './ScoreLevelPicker';
-
-export interface ReportDescriptorState {
-  text: string;
-  include: boolean;
-  /** True once the assessor has hand-edited the generated text. */
-  edited: boolean;
-}
 
 export interface ScoringFormProps {
   competency: Competency;

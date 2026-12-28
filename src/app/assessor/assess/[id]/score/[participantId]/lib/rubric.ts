@@ -2,6 +2,7 @@ import { interactionTypeBadge } from '@/lib/activityTaxonomy';
 import type {
   Competency,
   ProgressStatus,
+  ReportDescriptorsByCompetency,
   ScoresByCompetency,
   SelectedKeysByCompetency,
 } from './types';
@@ -75,6 +76,27 @@ export function restoreActivity(
     });
   });
   return { scores, selectedKeys };
+}
+
+/** One activity's saved report wording, ready to show and to save again. */
+export function restoreReportDescriptors(
+  saved: ReportDescriptorsByCompetency | null | undefined
+): ReportDescriptorsByCompetency {
+  const out: ReportDescriptorsByCompetency = {};
+  Object.entries(saved ?? {}).forEach(([competencyId, bySub]) => {
+    Object.entries(bySub ?? {}).forEach(([subComp, value]) => {
+      if (!value || typeof value !== 'object') return;
+      out[competencyId] = {
+        ...out[competencyId],
+        [subComp]: {
+          text: typeof value.text === 'string' ? value.text : '',
+          include: value.include !== false,
+          edited: value.edited === true,
+        },
+      };
+    });
+  });
+  return out;
 }
 
 /**
