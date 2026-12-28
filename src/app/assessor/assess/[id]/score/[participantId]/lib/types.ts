@@ -100,6 +100,17 @@ export interface EvaluationResponse {
   };
 }
 
+/** The wording for one sub-competency in the report. */
+export interface ReportDescriptorState {
+  text: string;
+  include: boolean;
+  /** True once the assessor has hand-edited the generated text. */
+  edited: boolean;
+}
+
+/** competencyId -> subCompetency -> wording */
+export type ReportDescriptorsByCompetency = Record<string, Record<string, ReportDescriptorState>>;
+
 export interface AssessorScore {
   status?: 'DRAFT' | 'SUBMITTED' | 'FINALIZED';
   competencyScores?: Record<string, Record<string, number>>;
@@ -120,6 +131,8 @@ export interface AssessorScore {
   competencyAverages?: Record<string, number>;
   /** `activityId -> observations`, as saved with the score. */
   observations?: Record<string, unknown>;
+  /** `activityId -> competencyId -> subCompetency -> wording`, only where the assessor changed it. */
+  reportDescriptors?: Record<string, ReportDescriptorsByCompetency>;
   /** `activityId -> 'SUBMITTED'`. Absent on records saved before per-activity submission. */
   activityStatuses?: Record<string, string>;
   /** `activityId -> competencyId -> subCompetency -> score`. */
