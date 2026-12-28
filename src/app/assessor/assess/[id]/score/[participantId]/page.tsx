@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Loader2, ArrowLeft } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -20,8 +20,10 @@ import {
   mergeActivitySubCompCommentsFromApi,
   mergeAssignmentSubCompCommentsFromApi,
   normalizeStoredToLevel,
+  restoreActivity,
   sumScoreTotals,
   toPercent,
+  withCentreActivities,
 } from './lib/rubric';
 import {
   createObservationId,
@@ -52,6 +54,12 @@ import type { RailActivity } from './components/ActivityRail';
 import ScoringTopBar from './components/ScoringTopBar';
 import type { TopBarActivity } from './components/ScoringTopBar';
 
+
+/** One centre's scores and selected levels, both by activity. */
+interface CentreScores {
+  scores: Record<string, Record<string, Record<string, number>>>;
+  selectedKeys: Record<string, Record<string, Record<string, string>>>;
+}
 
 interface ParticipantScoringProps {
   params: Promise<{ id: string; participantId: string }>;
@@ -99,9 +107,14 @@ function readableSubmissionType(submissionType?: string): string {
 const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   const { participantId } = React.use(params);
   const router = useRouter();
-  const { assessorId, token } = useAuth();
+  const { assessorId, token, profileLoading } = useAuth();
+  // After a refresh the login is still being looked up when this page first renders.
+  const signInPending = profileLoading && (!assessorId || !token);
   const [participantDetails, setParticipantDetails] = useState<ParticipantDetails | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [participantLoading, setLoading] = useState(true);
+  /** The participant could not be loaded: there is nothing to show, so this replaces the page. */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** An action failed. Shown on the page, which keeps the assessor's unsaved work. */
   const [error, setError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
@@ -138,6 +151,15 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   const [activityCompetencyMap, setActivityCompetencyMap] = useState<
     Record<string, Array<{ id: string; competencyName: string; subCompetencyNames: string[] }>>
   >({});
+  /**
+   * Scores and levels of the centres not on screen, by centre. The page holds
+   * one set per activity, and the same activity can be in two centres.
+   */
+  const centreScores = useRef<Record<string, CentreScores>>({});
+  /** True once the centres' rubrics have been fetched, or could not be. */
+  const [centreDetailsLoaded, setCentreDetailsLoaded] = useState(false);
+  const loading =
+    participantLoading || (!!participantDetails?.data?.assignments && !centreDetailsLoaded);
   const [competencyAverages, setCompetencyAverages] = useState<Record<string, Record<string, number>>>({}); // assignmentId -> competencyId -> average
   const [activitySelectedScoreKeys, setActivitySelectedScoreKeys] = useState<Record<string, Record<string, Record<string, string>>>>({}); // activityId -> competencyId -> subCompetency -> scoreKey
   const [assignmentSelectedScoreKeys, setAssignmentSelectedScoreKeys] = useState<Record<string, Record<string, Record<string, string>>>>({}); // assignmentId -> competencyId -> subCompetency -> scoreKey
@@ -180,14 +202,16 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
 
   useEffect(() => {
     const fetchParticipantDetails = async () => {
+      if (signInPending) return;
       if (!assessorId || !token) {
-        setError('Assessor ID or token not available');
+        setLoadError('Assessor ID or token not available');
         setLoading(false);
         return;
       }
 
       try {
         setLoading(true);
+        setLoadError(null);
         const response = await fetch(`/api/assessors/${assessorId}/participants/${participantId}`, {
           method: 'GET',
           headers: {
@@ -201,18 +225,18 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         if (result.success) {
           setParticipantDetails(result);
         } else {
-          setError(result.message || 'Failed to fetch participant details');
+          setLoadError(result.message || 'Failed to fetch participant details');
         }
       } catch (err) {
         console.error('Error fetching participant details:', err);
-        setError('An error occurred while fetching participant details');
+        setLoadError('An error occurred while fetching participant details');
       } finally {
         setLoading(false);
       }
     };
 
     fetchParticipantDetails();
-  }, [assessorId, token, participantId]);
+  }, [assessorId, token, participantId, signInPending]);
 
   // Fetch assessment center descriptors when participant details are loaded
   useEffect(() => {
@@ -302,6 +326,8 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         setActivityCompetencyMap(activityCompetencyAccumulator);
       } catch (err) {
         console.error('Error fetching descriptors:', err);
+      } finally {
+        setCentreDetailsLoaded(true);
       }
     };
     
@@ -495,12 +521,20 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedActivityId, participantId, token]);
 
-  // Initialize competency scores when participant details are loaded
+  // Fill in what was saved, once, when the participant and their centres have loaded.
+  // The page shows its spinner until then, so this never replaces the assessor's own entries.
   useEffect(() => {
-    if (participantDetails?.data.assignments) {
+    if (participantDetails?.data.assignments && centreDetailsLoaded) {
       const initialScores: Record<string, Record<string, Record<string, number>>> = {};
       const initialActivityScores: Record<string, Record<string, Record<string, number>>> = {};
+      const initialSelectedKeys: Record<string, Record<string, Record<string, string>>> = {};
+      centreScores.current = {};
       const initialStatus: Record<string, 'DRAFT' | 'SUBMITTED' | 'FINALIZED'> = {};
+      // The centre in the address, or the first one.
+      const targetAssignment =
+        participantDetails.data.assignments.find(
+          a => a.assessmentCenter.id === assessmentCenterId
+        ) ?? participantDetails.data.assignments[0];
       
       // Initialize scores for each assignment
       const initialActivityComments: Record<string, string> = {};
@@ -598,13 +632,6 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
             });
             setActivityStatuses(prev => ({ ...prev, ...legacy }));
           }
-          // Load activity selected score keys if available
-          if (assessorScore.activitySelectedScoreKeys) {
-            setActivitySelectedScoreKeys(prev => ({
-              ...prev,
-              ...assessorScore.activitySelectedScoreKeys
-            }));
-          }
           // Load assignment selected score keys if available
           if (assessorScore.assignmentSelectedScoreKeys) {
             setAssignmentSelectedScoreKeys(prev => ({
@@ -636,76 +663,86 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         });
       });
 
-        // Initialize per-activity competency scores
-        // Some activities can have multiple competencies; initialize them all.
-        assignment.activities.forEach(activity => {
-          if (!initialActivityScores[activity.activityId]) {
-            initialActivityScores[activity.activityId] = {};
-          }
-          const assignedCompetencies = getCompetenciesForActivity(
-            activity.activityId,
-            activity.competency,
-            assignment.competencies
-          );
-
-          assignedCompetencies.forEach((assignedCompetency) => {
-            if (!initialActivityScores[activity.activityId][assignedCompetency.id]) {
-              initialActivityScores[activity.activityId][assignedCompetency.id] = {};
-            }
-
-            assignedCompetency.subCompetencyNames.forEach(subComp => {
-              const d = getScoreDescriptions(activity.activityId, assignedCompetency.id, subComp);
-              const keys = getSortedScoreKeysFromDescriptions(d);
-              const existing = initialActivityScores[activity.activityId][assignedCompetency.id][subComp];
-
-              if (keys.length > 0) {
-                if (existing === undefined || existing === null) {
-                  initialActivityScores[activity.activityId][assignedCompetency.id][subComp] = 0;
-                } else if (existing === 5.0) {
-                  initialActivityScores[activity.activityId][assignedCompetency.id][subComp] = 0;
-                } else {
-                  initialActivityScores[activity.activityId][assignedCompetency.id][subComp] = normalizeStoredToLevel(
-                    existing,
-                    keys.length
-                  );
-                }
-              } else if (!initialActivityScores[activity.activityId][assignedCompetency.id][subComp]) {
-                // No rubric descriptors => numeric scoring fallback should default to 0.
-                initialActivityScores[activity.activityId][assignedCompetency.id][subComp] = 0;
-              }
-            });
-          });
+        // Restore what was saved for each activity, with 0 for rows not scored yet.
+        // A participant in two groups can have two assignments in one centre, sharing one record.
+        const centre = (centreScores.current[assignment.assessmentCenter.id] ??= {
+          scores: {},
+          selectedKeys: {},
         });
+        assignment.activities.forEach(({ activityId, competency }) => {
+          const { scores, selectedKeys } = restoreActivity(
+            assessorScore?.activityCompetencyScores?.[activityId],
+            assessorScore?.activitySelectedScoreKeys?.[activityId],
+            // Another centre with this activity has been scored too, so its levels may be here.
+            participantDetails.data.assignments.some(
+              a =>
+                a.assessmentCenter.id !== assignment.assessmentCenter.id &&
+                !!a.assessorScore &&
+                a.activities.some(x => x.activityId === activityId)
+            )
+          );
+          getCompetenciesForActivity(activityId, competency, assignment.competencies).forEach(
+            ({ id, subCompetencyNames }) => {
+              const unscored = Object.fromEntries(subCompetencyNames.map(subComp => [subComp, 0]));
+              scores[id] = { ...unscored, ...scores[id] };
+            }
+          );
+          centre.scores[activityId] = scores;
+          centre.selectedKeys[activityId] = selectedKeys;
+        });
+        Object.assign(initialActivityScores, centre.scores);
+        Object.assign(initialSelectedKeys, centre.selectedKeys);
       });
+
+      // The same activity can be in two centres. The centre being scored wins.
+      const target = targetAssignment && centreScores.current[targetAssignment.assessmentCenter.id];
+      Object.assign(initialActivityScores, target?.scores);
+      Object.assign(initialSelectedKeys, target?.selectedKeys);
 
       setCompetencyScores(initialScores);
       setActivityCompetencyScores(initialActivityScores);
+      setActivitySelectedScoreKeys(initialSelectedKeys);
       setActivityComments(initialActivityComments);
       setActivitySubCompComments(initialActivitySubComp);
       setAssignmentSubCompComments(initialAssignmentSubComp);
       setScoreStatus(initialStatus);
       
-      // Set assignment based on assessmentCenterId from URL, or first assignment
-      if (participantDetails.data.assignments.length > 0) {
-        let targetAssignment = participantDetails.data.assignments[0];
-        
-        // If assessmentCenterId is provided, find matching assignment
-        if (assessmentCenterId) {
-          const matchingAssignment = participantDetails.data.assignments.find(
-            a => a.assessmentCenter.id === assessmentCenterId
-          );
-          if (matchingAssignment) {
-            targetAssignment = matchingAssignment;
-          }
-        }
-        
+      if (targetAssignment) {
         setSelectedAssignmentId(targetAssignment.assignmentId);
         if (targetAssignment.activities.length > 0) {
           setSelectedActivityId(targetAssignment.activities[0].activityId);
         }
       }
     }
-  }, [participantDetails, assessmentCenterId, descriptors]);
+  }, [participantDetails, assessmentCenterId, centreDetailsLoaded]);
+
+  /** The assessor's activities in a centre, across every group the participant is in. */
+  const activityIdsInCentre = (centreId: string) =>
+    (participantDetails?.data.assignments ?? [])
+      .filter(a => a.assessmentCenter.id === centreId)
+      .flatMap(a => a.activities.map(x => x.activityId));
+
+  /** Shows another centre, setting aside this one's scores, saved or not, for when it is shown again. */
+  const selectCentre = (assignment: ParticipantDetails['data']['assignments'][number]) => {
+    const current = participantDetails?.data.assignments.find(
+      a => a.assignmentId === selectedAssignmentId
+    );
+    if (current) {
+      const centreId = current.assessmentCenter.id;
+      const ids = activityIdsInCentre(centreId);
+      centreScores.current[centreId] = {
+        scores: withCentreActivities(null, activityCompetencyScores, ids),
+        selectedKeys: withCentreActivities(null, activitySelectedScoreKeys, ids),
+      };
+    }
+    const next = centreScores.current[assignment.assessmentCenter.id];
+    setActivityCompetencyScores(prev => ({ ...prev, ...next?.scores }));
+    setActivitySelectedScoreKeys(prev => ({ ...prev, ...next?.selectedKeys }));
+    setSelectedAssignmentId(assignment.assignmentId);
+    if (assignment.activities.length > 0) {
+      setSelectedActivityId(assignment.activities[0].activityId);
+    }
+  };
 
   const updateCompetencyScore = (assignmentId: string, competencyId: string, subCompetency: string, score: number) => {
     setCompetencyScores(prev => ({
@@ -918,6 +955,8 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
   };
 
   const submitScores = async (assignmentId: string, status: 'DRAFT' | 'SUBMITTED') => {
+    setError(null);
+
     if (!participantDetails?.data || !assessorId || !token) {
       setError('Missing required data for score submission');
       return;
@@ -973,7 +1012,6 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
 
     setIsSubmittingScore(true);
     setDraftStatus(status);
-    setError(null);
 
     try {
       const assignment = participantDetails.data.assignments.find(a => a.assignmentId === assignmentId);
@@ -1016,12 +1054,19 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       });
       console.log('Final competencyAverages object:', competencyAverages);
 
+      const savedRecord = assignment.assessorScore as AssessorScore | null;
+      const centreActivityIds = activityIdsInCentre(assignment.assessmentCenter.id);
+
       const payload = {
         participantId: participantDetails.data.participant.id,
         assessorId: assessorId,
         assessmentCenterId: assignment.assessmentCenter.id,
         competencyScores: competencyScores[assignmentId] || {},
-        activityCompetencyScores: activityCompetencyScores, // Include per-activity scores
+        activityCompetencyScores: withCentreActivities(
+          savedRecord?.activityCompetencyScores,
+          activityCompetencyScores,
+          centreActivityIds
+        ),
         activityComments: activityComments, // Include per-activity comments
         activitySubCompetencyComments: activitySubCompComments,
         assignmentSubCompetencyComments: assignmentSubCompComments[assignmentId] || {},
@@ -1038,7 +1083,11 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
           status === 'SUBMITTED' && submittingActivity
             ? { [submittingActivity.activityId]: 'SUBMITTED' as const }
             : undefined,
-        activitySelectedScoreKeys: activitySelectedScoreKeys, // Include selected tick marks for activities
+        activitySelectedScoreKeys: withCentreActivities(
+          savedRecord?.activitySelectedScoreKeys,
+          activitySelectedScoreKeys,
+          centreActivityIds
+        ),
         assignmentSelectedScoreKeys: assignmentSelectedScoreKeys[assignmentId] || {}, // Include selected tick marks for assignment
         editReason: editMode ? editReason : undefined, // Include edit reason if in edit mode
         status: status
@@ -1100,7 +1149,11 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       }
     } catch (err) {
       console.error('Error submitting scores:', err);
-      setError(err instanceof Error ? err.message : 'An error occurred while submitting scores');
+      const reason = err instanceof Error ? err.message : 'unknown error';
+      setError(
+        `${status === 'DRAFT' ? 'Your draft was not saved' : 'Your scores were not submitted'} (${reason}). ` +
+          'Your work is still on this page. Please try again.'
+      );
     } finally {
       setIsSubmittingScore(false);
       setDraftStatus(null);
@@ -1177,7 +1230,8 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
       console.log('PDF report downloaded successfully');
 
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred while generating the report');
+      const reason = err instanceof Error ? err.message : 'unknown error';
+      setError(`The report was not generated (${reason}). Please try again.`);
       console.error('Error generating report:', err);
     } finally {
       setIsGenerating(false);
@@ -1278,12 +1332,12 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     );
   }
 
-  if (error || !participantDetails || !participantDetails.data) {
+  if (loadError || !participantDetails || !participantDetails.data) {
     return (
       <div className="min-h-screen bg-gray-50 p-6">
         <div className="max-w-6xl mx-auto bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <h1 className="text-xl font-semibold mb-3 text-black">Error Loading Participant</h1>
-          <p className="text-sm text-red-600 mb-4">{error || 'Invalid participant data received'}</p>
+          <p className="text-sm text-red-600 mb-4">{loadError || 'Invalid participant data received'}</p>
           <button
             onClick={() => router.back()}
             className="flex items-center gap-2 text-gray-700 hover:text-black text-sm"
@@ -1308,12 +1362,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
               {participantDetails.data.assignments.map((assignment) => (
                 <button
                   key={assignment.assignmentId}
-                  onClick={() => {
-                    setSelectedAssignmentId(assignment.assignmentId);
-                    if (assignment.activities.length > 0) {
-                      setSelectedActivityId(assignment.activities[0].activityId);
-                    }
-                  }}
+                  onClick={() => selectCentre(assignment)}
                   className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
                     selectedAssignmentId === assignment.assignmentId
                       ? 'bg-black text-white'
@@ -1668,7 +1717,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
                 />
 
                 {error && (
-                  <div className="border-b border-red-200 bg-red-50 px-4 py-2.5">
+                  <div role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2.5">
                     <p className="text-xs text-red-800">{error}</p>
                   </div>
                 )}
@@ -1841,6 +1890,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
                   participantName={participantDetails.data.participant.name}
                   rows={summaryRows}
                   isGenerating={isGenerating}
+                  error={error}
                   onClose={() => setSummaryOpen(false)}
                   onGenerateReport={generateReport}
                 />
