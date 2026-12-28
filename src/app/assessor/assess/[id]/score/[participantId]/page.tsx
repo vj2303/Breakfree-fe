@@ -5,7 +5,7 @@ import { Loader2, ArrowLeft } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { downloadParticipantReportPdf } from '@/lib/reports/participantReportPdf';
-import { isActivitySubmitted, statusesToSend } from '@/lib/activitySubmission';
+import { statusesToSend, submittedActivityIds } from '@/lib/activitySubmission';
 import { aiScoringApi, type AiSuggestion } from '@/lib/aiScoringApi';
 
 import {
@@ -607,12 +607,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
           }
           // Which activities have actually been submitted, in this centre.
           initialActivityStatuses[assignment.assessmentCenter.id] = Object.fromEntries(
-            [
-              ...Object.keys(assessorScore.activityStatuses ?? {}),
-              ...Object.keys(assessorScore.activityCompetencyScores ?? {}),
-            ]
-              .filter(activityId => isActivitySubmitted(assessorScore, activityId))
-              .map(activityId => [activityId, 'SUBMITTED' as const])
+            submittedActivityIds(assessorScore).map(activityId => [activityId, 'SUBMITTED' as const])
           );
           // Load assignment selected score keys if available
           if (assessorScore.assignmentSelectedScoreKeys) {
@@ -1128,10 +1123,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
         observations,
         // Only the activity being submitted changes state; the server merges
         // this into whatever was submitted before.
-        activityStatuses:
-          action !== 'DRAFT' && submittingActivity
-            ? statusesToSend(savedRecord, submittingActivity.activityId)
-            : undefined,
+        activityStatuses: statusesToSend(savedRecord, action === 'DRAFT' ? undefined : submittingActivity?.activityId),
         activitySelectedScoreKeys: withCentreActivities(
           savedRecord?.activitySelectedScoreKeys,
           activitySelectedScoreKeys,

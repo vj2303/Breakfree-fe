@@ -106,7 +106,8 @@ export function assessorCompetencyScore(
   competency.subCompetencyNames.forEach((subComp) => {
     const key = selected?.[subComp];
     const raw = scores?.[subComp];
-    const value = key ? parseScoreKeyLevel(key) : typeof raw === 'number' ? raw : null;
+    // The page saves 0 for a blank score, and reports leave blanks out.
+    const value = key ? parseScoreKeyLevel(key) : typeof raw === 'number' && raw > 0 ? raw : null;
     if (value !== null && !Number.isNaN(value)) {
       sum += value;
       count += 1;

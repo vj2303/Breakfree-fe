@@ -45,21 +45,41 @@ const isScored = (score: SubmissionRecordLike, activityId: string): boolean =>
   );
 
 /**
- * The statuses to send when one activity is submitted, or changed after that.
+ * The activities the scoring page treats as submitted.
+ *
+ * On a record with no statuses, only those that were scored. The server decides
+ * the same way when such a record is next saved.
+ */
+export function submittedActivityIds(score: SubmissionRecordLike | null | undefined): string[] {
+  if (!score) return [];
+  const ids = tracksActivities(score)
+    ? Object.keys(asRecord(score.activityStatuses))
+    : [
+        ...new Set(
+          [score.activityCompetencyScores, score.activitySelectedScoreKeys].flatMap((byActivity) =>
+            Object.keys(asRecord(byActivity))
+          )
+        ),
+      ].filter((id) => isScored(score, id));
+  return ids.filter((id) => isActivitySubmitted(score, id));
+}
+
+/**
+ * The statuses to send with a save. `activityId` is the activity being
+ * submitted, or changed after that; leave it out for a draft.
  *
  * The server adds these to the ones it has. On a record that has none, naming
  * one activity alone would take the others out of the reports, so the ones
- * already submitted are named too.
+ * already submitted are named too. A draft names them as well: a server that
+ * turns the whole record into a draft would otherwise lose track of them.
  */
 export function statusesToSend(
   saved: SubmissionRecordLike | null | undefined,
-  activityId: string
-): Record<string, 'SUBMITTED'> {
-  const alreadySubmitted =
-    saved && !tracksActivities(saved)
-      ? Object.keys(asRecord(saved.activityCompetencyScores)).filter(
-          (id) => isActivitySubmitted(saved, id) && isScored(saved, id)
-        )
-      : [];
-  return Object.fromEntries([...alreadySubmitted, activityId].map((id) => [id, 'SUBMITTED' as const]));
+  activityId?: string
+): Record<string, 'SUBMITTED'> | undefined {
+  const ids = tracksActivities(saved) ? [] : submittedActivityIds(saved);
+  if (activityId) ids.push(activityId);
+  return ids.length > 0
+    ? Object.fromEntries(ids.map((id) => [id, 'SUBMITTED' as const]))
+    : undefined;
 }

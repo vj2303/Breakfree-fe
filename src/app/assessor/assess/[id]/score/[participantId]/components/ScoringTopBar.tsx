@@ -292,7 +292,7 @@ export default function ScoringTopBar({
             <button
               type="button"
               onClick={onSaveChanges}
-              disabled={isSaving || !editReason.trim()}
+              disabled={isSaving || isSubmitting || !editReason.trim()}
               className="flex items-center gap-1.5 rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-violet-700 disabled:bg-gray-400"
             >
               {isSaving ? (
