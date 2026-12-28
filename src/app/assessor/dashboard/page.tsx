@@ -112,9 +112,11 @@ export default function AssessorHome() {
         name: `${row.participantName} — ${
           row.scoreStatus === 'FINALIZED'
             ? 'signed off'
-            : row.scoreStatus === 'SUBMITTED'
+            : row.status === 'signed_off'
               ? 'submitted'
-              : 'scoring started'
+              : row.scoreStatus === 'SUBMITTED'
+                ? 'partly submitted'
+                : 'scoring started'
         }`,
         context: `${row.centreName} · ${row.groupName}`,
         meta: relativeTime(row.scoreUpdatedAt as number, now),
