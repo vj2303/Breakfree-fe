@@ -3,11 +3,10 @@
 import React, { useState, Suspense } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { type LoginRole, loginPathFor, parseLoginRole } from '@/lib/loginRoles'
 import { showError, showSuccess } from '@/utils/toast'
 
-type Role = 'admin' | 'assessor' | 'participant'
-
-const roleToApiRole = (role: Role) => {
+const roleToApiRole = (role: LoginRole) => {
   if (role === 'admin') return 'ADMIN'
   if (role === 'assessor') return 'ASSESSOR'
   return 'PARTICIPANT'
@@ -16,10 +15,10 @@ const roleToApiRole = (role: Role) => {
 function ForgotPasswordContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const initialRole = (searchParams.get('role') as Role) || 'admin'
+  const initialRole = parseLoginRole(searchParams.get('role')) ?? 'admin'
 
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<Role>(initialRole)
+  const [role, setRole] = useState<LoginRole>(initialRole)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -50,9 +49,7 @@ function ForgotPasswordContent() {
         showSuccess('If an account exists for this email, a password reset link has been sent.')
         // Optionally redirect back to the appropriate login
         setTimeout(() => {
-          if (role === 'admin') router.push('/login')
-          else if (role === 'assessor') router.push('/assessor/login')
-          else router.push('/participant/login')
+          router.push(loginPathFor(role))
         }, 1500)
       }
     } catch (err) {
@@ -135,11 +132,7 @@ function ForgotPasswordContent() {
 
           <button
             type="button"
-            onClick={() => {
-              if (role === 'admin') router.push('/login')
-              else if (role === 'assessor') router.push('/assessor/login')
-              else router.push('/participant/login')
-            }}
+            onClick={() => router.push(loginPathFor(role))}
             className="w-full text-xs text-gray-600 hover:text-black mt-2"
           >
             Back to login

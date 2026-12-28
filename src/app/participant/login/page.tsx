@@ -5,6 +5,7 @@ import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import { forgotPasswordPathFor } from '@/lib/loginRoles'
 
 export default function ParticipantLogin() {
   const router = useRouter()
@@ -59,7 +60,7 @@ export default function ParticipantLogin() {
 
 
   const handleForgotPassword = () => {
-    router.push('/forgot-password')
+    router.push(forgotPasswordPathFor('participant'))
   }
 
 
