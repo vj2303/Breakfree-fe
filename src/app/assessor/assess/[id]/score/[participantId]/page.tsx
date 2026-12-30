@@ -448,15 +448,22 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
     }
   };
 
-  const runAiSuggestions = async (activityId: string) => {
-    if (!token || !participantId || !assessmentCenterId || !activityId) return;
-    setAiRunning(true);
+  const runAiSuggestions = async (centreId: string, activityId: string) => {
     setAiError(null);
     setAiWarnings([]);
+    if (!token) {
+      setAiError('Your session has expired — log in again.');
+      return;
+    }
+    if (!participantId || !centreId || !activityId) {
+      setAiError('Could not tell which assessment centre or activity to score. Reload the page and try again.');
+      return;
+    }
+    setAiRunning(true);
     try {
       const result = await aiScoringApi.suggest(token, {
         participantId,
-        assessmentCenterId,
+        assessmentCenterId: centreId,
         activityId,
       });
       storeSuggestions(activityId, result.suggestions);
@@ -1738,7 +1745,7 @@ const AssessmentDetail = ({ params }: ParticipantScoringProps) => {
                           </p>
                           <button
                             type="button"
-                            onClick={() => runAiSuggestions(activityId)}
+                            onClick={() => runAiSuggestions(selectedAssignment.assessmentCenter.id, activityId)}
                             disabled={aiRunning}
                             className="rounded-md bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-60"
                           >
